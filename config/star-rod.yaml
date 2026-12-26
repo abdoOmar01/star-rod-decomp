@@ -1,0 +1,52 @@
+# Hints for the Kirby's Adventure disassembler / recompiler.
+# Locations are "bank:addr" (decimal 8 KB bank, hex CPU address). Banks 62 and 63
+# are hard-wired at $C000-$FFFF and written as bank 62.
+
+rom_sha1: f324e7c8c3ad102ecdcca011ecc494f6f345d768
+
+# Extra function entry points that static analysis cannot find.
+entries:
+  - "62:C000"       # reset, behind the stub at $FFF0
+
+# Runtime coverage files (written by `star-rod --interp --coverage FILE`).
+coverage:
+  - tests/coverage.txt
+
+# Banks mapped when a function is entered: "bank:addr": [bank at $8000, bank at $A000]
+# (null = leave to the analysis).
+call_banks: {}
+
+# Functions that restore the banks they found, which the dataflow cannot see.
+keeps_banks: ["62:D805", "62:E31D"]
+
+# Routines that take parameters from the bytes after the JSR: number of bytes
+inline_args:
+  "62:D805": 3      # far call: address, bank
+  "62:C0BE": 2      # address of a block of tiles to draw
+# ...a count and that many script addresses with their banks
+inline_lists: ["62:D7C6"]
+
+jump_tables: []
+inline_table_routines: []
+inline_table_sizes: {}
+
+# C functions called before the instruction at bank:address, in recompiled and interpreted code.
+hooks: {}
+
+names:
+  "62:FFF0": reset
+  "62:C000": start
+  "62:C341": nmi
+  "62:C067": wait_frame
+  "62:D787": map_bank_8000
+  "62:D796": map_bank_A000
+  "62:D805": far_call
+  "62:D7C6": start_script_from_list
+  "62:C0BE": draw_block_inline
+  "62:C43A": unpack
+  "62:C8DD": random
+
+# RAM variables, address: name or [name, size]; 2 bytes are one number unless marked `bytes`.
+ram_names:
+  "38": bank_select
+data: []

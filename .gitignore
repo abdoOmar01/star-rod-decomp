@@ -1,0 +1,12 @@
+# ROM and everything derived from its bytes: never commit
+*.nes
+gen/
+build/
+assets/
+# tests/coverage.txt, tests/golden/*.log and tests/replays/* hold addresses,
+# hashes and inputs only (no ROM data) and are meant to be committed.
+*.srm
+*.srm.tmp
+*.state
+star-rod.ini
+__pycache__/
