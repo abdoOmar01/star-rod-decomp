@@ -286,7 +286,20 @@ static void apu_cycle(void) {
 
 void apu_catchup(void) {
     uint64_t now = hardware_time();
-    while (apu_cycles < now) apu_cycle();
+    while (apu_cycles < now) {
+        if (apu_silent && dmc.timer && (dmc.buffer_full || !dmc.remaining)) {   /* jump to where something happens */
+            uint32_t next = frame_cycle < 7457 ? 7457 : frame_cycle < 14913 ? 14913 : frame_cycle < 22371 ? 22371 : frame_mode ? 37281 : 29829;
+            uint64_t n = now - apu_cycles;
+            if (n > dmc.timer) n = dmc.timer;
+            if (frame_cycle >= next) n = 0;
+            else if (n > next - 1 - frame_cycle) n = next - 1 - frame_cycle;
+            dmc.timer -= n;
+            frame_cycle += n;
+            apu_cycles += n;
+            if (n) continue;
+        }
+        apu_cycle();
+    }
 }
 
 int apu_take_samples(int16_t *out, int max) {

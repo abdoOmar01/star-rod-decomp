@@ -3,6 +3,7 @@
   python tools/explore.py [--seeds N] [--frames N] [--seed0 N] [--rooms 2B,2C] [--diff]
 
 Without --diff the interpreter runs and merges what it executes into tests/coverage.txt.
+About a minute for 327 rooms x 2500 frames on 16 threads.
 With --diff recompiled code and interpreter must give the same log in every run.
 Needs build/play/stage.state (python tools/play.py builds it from tests/replays/stage.txt).
 """
@@ -87,7 +88,11 @@ def main():
     ap.add_argument("--frames", type=int, default=2500)
     ap.add_argument("--rooms", default="")
     ap.add_argument("--diff", action="store_true")
+    ap.add_argument("--merge", nargs="*", help="only add these coverage files")
     a = ap.parse_args()
+    if a.merge:
+        merge({l for p in a.merge for l in open(p).read().splitlines()})
+        return
     which = [int(x, 16) for x in a.rooms.split(",")] if a.rooms else range(rooms.COUNT)
     cov, misses, bad = set(), {}, 0
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(max(1, os.cpu_count() - 1)) as pool:

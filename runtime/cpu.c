@@ -83,6 +83,10 @@ void coverage_write(const char *path) {
     fclose(f);
 }
 
+/* the last instructions of the interpreter, for crash reports */
+static struct { uint16_t pc; uint8_t bank, a, x, y, s; } trail[256];
+static uint8_t trail_at;
+
 void fatal(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -91,6 +95,12 @@ void fatal(const char *fmt, ...) {
     fprintf(stderr, "\n  A=%02X X=%02X Y=%02X S=%02X banks=%d,%d ssp=%d cycles=%llu\n",
             rA, rX, rY, rS, prg_bank[0], prg_bank[1], ssp, (unsigned long long)cycles);
     va_end(ap);
+    if (verbose && force_interp)
+        for (int i = 256 - 160; i < 256; i++) {
+            uint8_t k = trail_at + i;
+            fprintf(stderr, "%s%d:%04X A%02X X%02X Y%02X S%02X", i % 5 ? "  " : "\n  ", trail[k].bank, trail[k].pc, trail[k].a, trail[k].x, trail[k].y, trail[k].s);
+        }
+    fputc('\n', stderr);
     runtime_shutdown();
     exit(1);
 }
@@ -124,6 +134,7 @@ void txs_check(uint16_t next_pc) {
 
 void run_trampoline(void) {
     while (next_fn || next_pending) {
+        if (ssp > 0 && shadow[ssp - 1].s <= rS) { ssp--; return; }     /* our caller goes on with the jump */
         if (next_fn) {
             fn_t f = next_fn;
             next_fn = 0;
@@ -187,9 +198,25 @@ void bad_opcode(uint16_t pc) {
 static int interp_callout(fn_t f, int base, uint16_t *pc) {
     f();
     run_trampoline();
+    while (next_fn || next_pending) {       /* the frame was dead */
+        if (ssp <= base) return 1;
+        run_trampoline();
+    }
     if (ssp < base) return 1;
     *pc = shadow[ssp].ret;
     return 0;
+}
+
+/* The interpreter jumps to pc. -> 1 if it must return to the trampoline that
+ * called it: compiled code goes on there, or the frame is dead. */
+static int interp_jump(int base, uint16_t pc) {
+    while (ssp > base && shadow[ssp - 1].s <= rS) ssp--;
+    if (ssp > base) return 0;
+    fn_t f = force_interp ? NULL : lookup_fn(bank_of(pc), pc);
+    if (!f && !(base > 0 && shadow[base - 1].s <= rS)) return 0;
+    if (f) next_fn = f;
+    else { next_addr = pc; next_pending = 1; }
+    return 1;
 }
 
 static uint8_t hook_at[0x2000];      /* bitmap: some bank has a hook at this address */
@@ -211,6 +238,7 @@ void interp(uint16_t pc) {
         if (hook_at[pc >> 3] >> (pc & 7) & 1) run_hooks(pc);
         SYNC(pc);
         stat_interp_insns++;
+        trail[trail_at].pc = pc; trail[trail_at].bank = bank_of(pc); trail[trail_at].a = rA; trail[trail_at].x = rX; trail[trail_at].y = rY; trail[trail_at++].s = rS;
         uint8_t op = rd(pc);
         if (pc >= 0x8000) { cov_exec[bank_of(pc)][pc & 0x3FFF] = 1; cov_dirty = 1; }
         uint8_t b1 = rd(pc + 1);
@@ -355,6 +383,7 @@ void interp(uint16_t pc) {
             CYC(3);
             if (bank_of(pc) != bank_of(w)) cov_mark_entry(w);   /* static analysis may not know the bank */
             pc = w;
+            if (interp_jump(base, pc)) return;
             fn_t f = force_interp ? NULL : lookup_fn(bank_of(pc), pc);
             if (f) { if (interp_callout(f, base, &pc)) return; }
             break;
@@ -365,6 +394,7 @@ void interp(uint16_t pc) {
             uint16_t hi = (w & 0xFF00) | ((w + 1) & 0xFF);
             pc = rd(w) | (rd(hi) << 8);
             cov_mark_entry(pc);
+            if (interp_jump(base, pc)) return;
             fn_t f = force_interp ? NULL : lookup_fn(bank_of(pc), pc);
             if (f) { if (interp_callout(f, base, &pc)) return; }
             break;
@@ -378,7 +408,6 @@ void interp(uint16_t pc) {
             shadow[ssp].ret = resume;
             shadow[ssp].s = rS + 2;
             ssp++;
-            if (ssp >= SHADOW_MAX) fatal("shadow stack overflow");
             pc = w;
             cov_mark_entry(pc);
             fn_t f = force_interp ? NULL : lookup_fn(bank_of(pc), pc);
@@ -398,6 +427,7 @@ void interp(uint16_t pc) {
                 if (k < base) return;
             } else {
                 cov_mark_entry(pc);  /* computed jump target */
+                if (interp_jump(base, pc)) return;
             }
             break;
         }

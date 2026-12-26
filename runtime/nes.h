@@ -18,6 +18,10 @@
  * the trampoline in the nearest JSR site, so the C stack depth always equals
  * the number of live 6502 subroutine calls.
  *
+ * Code may also take its return address from the stack and jump on. Its frame is
+ * then dead: the trampoline removes it and hands the jump to the caller's, so
+ * that a loop of such jumps does not pile up C calls.
+ *
  * Code locations are (bank, address). Banks are 8 KB. Banks 62 and 63 are
  * hard-wired at $C000-$FFFF and treated as one region called bank 62.
  */
@@ -153,7 +157,7 @@ static inline uint8_t op_ror(uint8_t v) { uint8_t c = fC; fC = v & 1; v = (v >> 
     ssp++;                                                   \
     callexpr;                                                \
     run_trampoline();                                        \
-    if (ssp < _lvl) return;                                  \
+    if (ssp < _lvl || next_fn || next_pending) return;       \
 } while (0)
 
 /* after a call made from switchable bank `b` in slot `s`: if the callee left
@@ -171,7 +175,7 @@ static inline uint8_t op_ror(uint8_t v) { uint8_t c = fC; fC = v & 1; v = (v >> 
     ssp++;                                                   \
     callexpr;                                                \
     run_trampoline();                                        \
-    if (ssp < _lvl) return;                                  \
+    if (ssp < _lvl || next_fn || next_pending) return;       \
 } while (0)
 
 #define RTS() do {                                           \

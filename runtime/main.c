@@ -232,6 +232,7 @@ void sync(uint16_t pc) {
         cycles = boost_from;
         boost_end = 0;
     }
+    if (ssp > 1000) fatal("calls pile up");
     ppu_catchup();
     if (boundary_pending) {
         /* first instruction boundary after a frame completed: the place where

@@ -65,7 +65,9 @@ static uint64_t event_dot(int ev) {
     }
 }
 
+static void make_spread(void);
 void ppu_reset(void) {
+    make_spread();
     memset(vram, 0, sizeof vram);
     memset(pal, 0, sizeof pal);
     memset(oam, 0, sizeof oam);
@@ -127,6 +129,14 @@ static void inc_y(void) {
     v = (v & ~0x03E0) | (y << 5);
 }
 
+/* the 8 bits of a byte as 8 bytes, the highest first in memory */
+#define ONES 0x0101010101010101ull
+static uint64_t spread[256];
+static void make_spread(void) {
+    for (int i = 0; i < 256; i++)
+        for (int b = 0; b < 8; b++) spread[i] |= (uint64_t)(i >> (7 - b) & 1) << (b * 8);
+}
+
 static void render_line(int line) {
     uint8_t bgpix[NES_W + 16];   /* palette index (0-15), 0 = transparent */
     uint32_t *out = framebuffer + line * NES_W;
@@ -152,6 +162,7 @@ static void render_line(int line) {
         uint16_t lv = v;
         uint16_t pt = (ctrl & 0x10) ? 0x1000 : 0;
         int fy = (lv >> 12) & 7;
+        uint8_t tiles[33 * 8];
         for (int i = 0; i < 33; i++) {
             uint8_t tile = *nt(lv & 0x0FFF);
             uint8_t at = *nt(0x03C0 | (lv & 0x0C00) | ((lv >> 4) & 0x38) | ((lv >> 2) & 0x07));
@@ -159,16 +170,14 @@ static void render_line(int line) {
             uint8_t pa = (at >> sh) & 3;
             uint8_t lo = chr(pt + tile * 16 + fy);
             uint8_t hi = chr(pt + tile * 16 + fy + 8);
-            for (int b = 0; b < 8; b++) {
-                int x = i * 8 + b - fine_x;
-                if (x < 0) continue;
-                uint8_t p = ((lo >> (7 - b)) & 1) | (((hi >> (7 - b)) & 1) << 1);
-                bgpix[x] = p ? (pa << 2) | p : 0;
-            }
+            uint64_t p = spread[lo] | spread[hi] << 1;      /* 8 pixels, the leftmost in the low byte */
+            p |= ((p | p >> 1) & ONES) * (pa << 2);
+            memcpy(tiles + i * 8, &p, 8);
             /* coarse x increment */
             if ((lv & 0x1F) == 31) { lv &= ~0x1F; lv ^= 0x0400; }
             else lv++;
         }
+        memcpy(bgpix, tiles + fine_x, 33 * 8 - fine_x);
         memcpy(frame.bg + line * NES_W, bgpix, NES_W);
         memcpy(frame.beyond[line], bgpix + NES_W, 8);
         if (!(mask & 0x02)) memset(bgpix, 0, 8);
@@ -177,10 +186,9 @@ static void render_line(int line) {
     /* ---- sprites ---- */
     uint8_t sppix[NES_W];     /* 0 = none, else 0x10|palette idx */
     uint8_t spbehind[NES_W];
-    uint8_t spzero[NES_W];
     memset(sppix, 0, sizeof sppix);
     memset(spbehind, 0, sizeof spbehind);
-    memset(spzero, 0, sizeof spzero);
+    int any = 0;
     if (mask & 0x10) {
         int h = (ctrl & 0x20) ? 16 : 8;
         int count = 0;
@@ -211,20 +219,20 @@ static void render_line(int line) {
                 if (x < 8 && !(mask & 0x04)) continue;
                 if (i == 0 && x != 255 && bgpix[x]) status |= 0x40;  /* sprite 0 hit */
                 if (sppix[x]) continue;  /* lower index sprite already there */
+                any = 1;
                 sppix[x] = 0x10 | ((attr & 3) << 2) | p;
                 spbehind[x] = (attr & 0x20) != 0;
-                spzero[x] = i == 0;
             }
         }
     }
 
-    for (int x = 0; x < NES_W; x++) {
-        uint8_t idx;
-        if (sppix[x] && (!bgpix[x] || !spbehind[x])) idx = sppix[x];
-        else if (bgpix[x]) idx = bgpix[x];
-        else idx = 0;
-        out[x] = nes_rgb[pal[pal_index(idx)] & gray];
+    uint32_t colors[32];
+    for (int i = 0; i < 32; i++) colors[i] = nes_rgb[pal[pal_index(i)] & gray];
+    if (!any) {
+        for (int x = 0; x < NES_W; x++) out[x] = colors[bgpix[x]];
+        return;
     }
+    for (int x = 0; x < NES_W; x++) out[x] = colors[sppix[x] && (!bgpix[x] || !spbehind[x]) ? sppix[x] : bgpix[x]];
 }
 
 static void run_event(int ev) {
