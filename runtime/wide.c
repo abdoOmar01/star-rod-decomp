@@ -201,17 +201,24 @@ void wide_oam_dma(uint8_t page) {
 }
 
 /* bg = background as palette indexes, at = place of the original picture */
-static void draw_sprites(const uint8_t *bg, int at, uint32_t (*colors)[32]) {
+static void draw_sprites(const uint8_t *bg, int at, int loop, uint32_t (*colors)[32]) {
     const ppu_frame_t *f = ppu_frame();
     static uint8_t taken[WIDE_MAX * NES_H];
     static sprite_t *sorted[MAX_SPRITES];
     memset(taken, 0, sizeof taken);
+    /* On the pause screen and other fixed pictures, what is completely outside
+     * the original picture was not meant to be seen. */
+    uint8_t seen[256] = {0};
+    int fixed = !wide_in_room && !loop, count = 0;
+    for (int i = 0; i < shown.count; i++)
+        if (shown.s[i].x > -8 && shown.s[i].x < NES_W && shown.s[i].slot >= 0) seen[shown.s[i].object] = 1;
     for (int i = 0; i < shown.count; i++) {     /* (nearly in order already) */
-        int k = i;
+        if (fixed && (shown.s[i].object == 0xFF ? shown.s[i].slot < 0 : !seen[shown.s[i].object])) continue;
+        int k = count++;
         while (k && sorted[k - 1]->order > shown.s[i].order) { sorted[k] = sorted[k - 1]; k--; }
         sorted[k] = &shown.s[i];
     }
-    for (int i = 0; i < shown.count; i++) {
+    for (int i = 0; i < count; i++) {
         const sprite_t *s = sorted[i];
         int left = s->x + at;
         if (left <= -8 || left >= wide_width) continue;
@@ -547,7 +554,7 @@ void wide_compose(int check) {
         draw_room(bg, now.x - at, now.y);
         match = compare_room(bg, at);
     }
-    int loop = endless() && (f->line_mask[96] & 8) && f->line_y[226] != f->line_y[96];
+    int loop = endless() && (f->line_mask[96] & 8) && field_h > 170 && field_h < 226;     /* else paused */
     wide_in_room = !loop && match >= (wide_in_room ? 40 : 70);
     if (!wide_in_room) at = margin;
     if (check) {
@@ -568,10 +575,13 @@ void wide_compose(int check) {
             for (int y = field_h; y < NES_H; y++) memcpy(bg + y * wide_width + margin, f->bg + y * NES_W, NES_W);
         extend(bg, margin, field_h, NES_H);
     } else extend_tiles(bg, at);
-    if (loop) extend_endless(bg, at);
+    if (loop) {
+        extend_endless(bg, at);
+        extend(bg, at, field_h, NES_H);
+    }
     for (int y = 0; y < NES_H; y++)
         for (int x = 0; x < wide_width; x++) wide_fb[y * wide_width + x] = colors[y][bg[y * wide_width + x]];
-    if (!wide_no_sprites) draw_sprites(bg, at, colors);
+    if (!wide_no_sprites) draw_sprites(bg, at, loop, colors);
 }
 
 /* Nothing is saved: until the game makes its next lists, what the sprite
