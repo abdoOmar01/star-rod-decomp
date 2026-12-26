@@ -13,7 +13,7 @@ extern uint32_t wide_fb[WIDE_MAX * NES_H];
 extern int wide_in_room;            /* last frame showed a room */
 extern int wide_no_sprites;             /* --no-sprites */
 extern FILE *wide_sprite_log;       /* see --sprite-log */
-extern long wide_checked, wide_mismatched;
+extern long wide_checked, wide_mismatched, wide_frames, wide_late;
 
 void wide_compose(int check);       /* build wide_fb from the frame just finished */
 size_t wide_state(uint8_t *buf, int save);

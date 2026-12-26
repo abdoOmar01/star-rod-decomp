@@ -368,7 +368,12 @@ static uint32_t hash_words(const uint32_t *p, size_t n) {
 }
 
 void runtime_shutdown(void) {
-    if (verbose) runtime_stats();
+    if (verbose) {
+        runtime_stats();
+        fprintf(stderr, "rooms: %ld frames, %ld late", wide_frames, wide_late);
+        if (opt_wide_check) fprintf(stderr, ", %ld of %ld differ from the original picture", wide_mismatched, wide_checked);
+        fputc('\n', stderr);
+    }
     sram_flush(1);
     record_flush();
     if (record_f) { fclose(record_f); record_f = NULL; }
@@ -733,7 +738,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--width")) { NEED(1); int w = atoi(argv[++i]); wide_width = SDL_clamp(w, NES_W, WIDE_MAX) & ~1; }
         else if (!strcmp(a, "--sprite-log")) { NEED(1); if (!(wide_sprite_log = fopen(argv[++i], "w"))) usage(); }
         else if (!strcmp(a, "--pace-log")) { NEED(1); if (!(pace_log = fopen(argv[++i], "w"))) usage(); }
-        else if (!strcmp(a, "--wide-check")) opt_wide_check = 1;
+        else if (!strcmp(a, "--wide-check")) opt_wide_check++;        /* twice: report every frame */
         else if (!strcmp(a, "--sram")) { NEED(1); opt_sram = argv[++i]; }
         else if (!strcmp(a, "--shot")) { NEED(2); opt_shot_frame = atol(argv[++i]); opt_shot_file = argv[++i]; }
         else if (!strcmp(a, "--no-sprites")) wide_no_sprites = 1;

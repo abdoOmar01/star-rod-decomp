@@ -188,8 +188,14 @@ static struct {
 } now;
 #define DATA(a) now.data[(a) - ROOM_DATA]
 
+long wide_frames, wide_late;     /* pictures of rooms; those for which the game was not done in time */
+static int done;
+void hook_waits(void) { done = 1; }
+
 void wide_nmi_done(void) {
     if (suspended) return;
+    if (wide_in_room) { wide_frames++; wide_late += !done; }
+    done = 0;
     now.mode = ram[SCROLL_MODE];
     now.number = ram16(ROOM);
     now.cam_x = ram16(CAMERA_X);
@@ -198,6 +204,17 @@ void wide_nmi_done(void) {
     now.y = now.cam_y + (int8_t)ram[SHAKE_Y];
     memcpy(now.data, wram + ROOM_DATA, sizeof now.data);
 }
+
+/* distance from the left edge of the wide picture to that of the original one */
+static int place(int cam_x, int mode, int w) {
+    int margin = (wide_width - NES_W) / 2, size = w * NES_W;
+    if (mode >= 2 || size <= wide_width) return margin;
+    int left = cam_x - margin;                          /* stay inside the room */
+    if (left > size - wide_width) left = size - wide_width;
+    if (left < 0) left = 0;
+    return cam_x - left;
+}
+static int place_now(void) { return place(ram16(CAMERA_X), ram[SCROLL_MODE], wram[ROOM_W]); }
 
 static int floor_div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
 
@@ -257,6 +274,99 @@ static int compare_room(const uint8_t *bg, int at) {
     return same * 100 / all;
 }
 
+/* ---- enemies at the edges of the wide picture ----
+ * The game creates an enemy when its place, a block of the room, comes to the
+ * edge of the original picture, and removes it 16 pixels outside. In a wide
+ * picture we do the first instead, just out of sight, and move the limits of
+ * the second. Mid-bosses come as in the original: they stop the camera. */
+#define ENEMY_BANK 0x57D
+#define ENEMY_SCREENS 0x57E
+#define ENEMY_ENDS 0xED         /* pointers: per screen, number of the first enemy behind it */
+#define ENEMY_PLACES 0xEF       /* ...x and y in blocks */
+#define ENEMY_TYPES 0xF1
+#define MID_BOSSES 0xB0
+#define ENTRY_SCREEN_X 0x4B
+#define ENTRY_SCREEN_Y 0x4C
+
+typedef struct { int x0, x1, y0, y1; } zone_t;      /* blocks */
+static zone_t zone;             /* where enemies have been created already */
+static uint8_t waiting[256];    /* there was no object left for them */
+
+static int in_zone(const zone_t *z, int x, int y) { return x >= z->x0 && x <= z->x1 && y >= z->y0 && y <= z->y1; }
+
+static void call(uint16_t addr, uint8_t a, uint8_t y) {
+    rA = a;
+    rY = y;
+    call_6502(addr);
+}
+
+static void create_enemies(void) {
+    int cam_x = ram16(CAMERA_X), cam_y = ram16(CAMERA_Y), at = place_now(), w = wram[ROOM_W];
+    zone_t old = zone;
+    zone = (zone_t){floor_div(cam_x - at - 8, 16), floor_div(cam_x - at + wide_width + 7, 16),
+                    floor_div(cam_y + 8, 16), floor_div(cam_y + 0xB8, 16)};
+    if (!memcmp(&old, &zone, sizeof zone) && !memchr(waiting, 1, sizeof waiting)) return;
+    if (!w) return;
+    uint8_t a = rA, x = rX, y = rY, carry = fC, zero = fZ, negative = fN, overflow = fV;
+    call(0xF025, 0x12, 0);      /* the banks with rooms and with this room's enemies */
+    call(0xF04B, ram[ENEMY_BANK], 0);
+    int n = 0, screens = ram[ENEMY_SCREENS];
+    for (int s = 0; s < screens; s++) {
+        int end = rd(ram16(ENEMY_ENDS) + s);
+        for (; n < end; n++) {
+            uint8_t p = rd(ram16(ENEMY_PLACES) + n);
+            int bx = s % w * 16 + (p >> 4), by = s / w * 12 + (p & 15);
+            if (rd(ram16(ENEMY_TYPES) + n) >= MID_BOSSES) continue;
+            if (!in_zone(&zone, bx, by)) { waiting[n] = 0; continue; }
+            int px = bx * 16 + 8 - cam_x;
+            if (in_zone(&old, bx, by) && !(waiting[n] && (px < -8 || px >= NES_W + 8))) continue;
+            ram[ENTRY_SCREEN_X] = s % w;
+            ram[ENTRY_SCREEN_Y] = s / w;
+            call(0xE9BB, 0, n);
+            waiting[n] = rA == 0xFF;            /* all objects are in use */
+        }
+    }
+    call_6502(0xF03B);
+    call_6502(0xF061);
+    rA = a, rX = x, rY = y, fC = carry, fZ = zero, fN = negative, fV = overflow;
+}
+
+static int widened(void) { return wide_width > NES_W && !suspended; }
+
+void hook_room_entered(void) {
+    zone = (zone_t){0, -1, 0, -1};
+    memset(waiting, 0, sizeof waiting);
+    if (widened()) create_enemies();
+}
+void hook_scrolled(void) {
+    if (widened()) create_enemies();
+}
+/* the game found the enemy rY there; Z set = create it */
+void hook_create(void) {
+    if (widened() && rd(ram16(ENEMY_TYPES) + rY) < MID_BOSSES) fZ = 0;
+}
+static int near_picture(int x, int border) {
+    int at = place_now();
+    return x >= -at - border && x < wide_width - at + border;
+}
+void hook_remove(void) {
+    if (widened() && near_picture(s16(0x6A), 32)) fZ = 1;
+}
+static int object_near(void) { return near_picture((int16_t)((wram[0x74 + rX] | wram[0x86 + rX] << 8) - ram16(CAMERA_X)), 0); }
+void hook_visible_left(void) {
+    if (widened() && object_near()) fN = 0;
+}
+void hook_visible_right(void) {
+    if (widened() && object_near()) fN = 1;
+}
+
+/* A bug of the original: when Bonkers or another of the big ones is pushed to
+ * the side of the picture, the way out at $BA43 leaves the flags of $BA3F on
+ * the stack, the RTS goes to a wrong address and the game crashes. */
+void hook_unbalanced_stack(void) {
+    if (smooth && fC) rS++;
+}
+
 /* ---- other screens ---- */
 /* Continue the original picture to both sides: patterns go on in their own
  * period, anything else in the colour of its edge. */
@@ -289,34 +399,44 @@ static void extend(uint8_t *bg, int at, int from, int to) {
     }
 }
 
+/* Nightmare's sky and moon: the game moves the background round and round. */
+static int endless(void) { return now.number == 0x0F || now.number == 0x11; }
+
+static void extend_endless(uint8_t *bg, int at) {
+    const ppu_frame_t *f = ppu_frame();
+    for (int y = 0; y < field_h; y++)
+        for (int x = 0; x < wide_width; x++) bg[y * wide_width + x] = f->bg[y * NES_W + ((x - at) & 255)];
+}
+
 void wide_compose(int check) {
     static uint8_t bg[WIDE_MAX * NES_H];
     static uint32_t colors[NES_H][32];
     const ppu_frame_t *f = ppu_frame();
     int margin = (wide_width - NES_W) / 2, at = margin;
     int w = DATA(ROOM_W), h = DATA(ROOM_H), match = 0;
+    /* The first picture after the game turned the display on again, usually
+     * in a new room, has the scroll and the sprites of the old one. */
+    static int off;
+    int was_off = off;
+    off = !(f->line_mask[96] & 0x18);
+    if (smooth && was_off && !off && !check) return;
     for (int y = 0; y < NES_H; y++) ppu_line_colors(y, colors[y]);
 
     field_h = 226;
     while (field_h > 100 && f->line_y[field_h - 1] == f->line_y[226]) field_h--;
     if (field_h > FIELD_MAX) field_h = FIELD_MAX;
     if (w && h && w * h <= 16 && (f->line_mask[96] & 8)) {
-        int size = w * NES_W;
-        if (now.mode < 2 && size > wide_width) {        /* stay inside the room */
-            int left = now.cam_x - margin;
-            if (left > size - wide_width) left = size - wide_width;
-            if (left < 0) left = 0;
-            at = now.cam_x - left;
-        }
+        at = place(now.cam_x, now.mode, w);
         draw_room(bg, now.x - at, now.y);
         match = compare_room(bg, at);
     }
-    wide_in_room = match >= (wide_in_room ? 40 : 70);
+    int loop = endless() && (f->line_mask[96] & 8) && f->line_y[226] != f->line_y[96];
+    wide_in_room = !loop && match >= (wide_in_room ? 40 : 70);
     if (check) {
         wide_checked++;
         wide_mismatched += wide_in_room && match < 100;
-        fprintf(stderr, "wide-check frame %ld: room %03X %dx%d mode %d camera %d,%d background %d,%d: %d%% %s, status at %d\n", frame_no,
-                now.number, w, h, now.mode, now.cam_x, now.cam_y, now.x, now.y, match, wide_in_room ? "room" : "other", field_h);
+        if (check > 1 || match < 100) fprintf(stderr, "wide-check frame %ld: room %03X %dx%d mode %d camera %d,%d background %d,%d: %d%% %s, status at %d, scroll %d,%d\n", frame_no,
+                now.number, w, h, now.mode, now.cam_x, now.cam_y, now.x, now.y, match, wide_in_room ? "room" : "other", field_h, f->line_x[96], f->line_y[96]);
     }
     for (int y = 0; y < NES_H; y++) {
         const uint8_t *src = f->bg + y * NES_W;
@@ -330,6 +450,7 @@ void wide_compose(int check) {
             for (int y = field_h; y < NES_H; y++) memcpy(bg + y * wide_width + margin, f->bg + y * NES_W, NES_W);
         extend(bg, margin, field_h, NES_H);
     } else extend(bg, at, 0, NES_H);
+    if (loop) extend_endless(bg, at);
     for (int y = 0; y < NES_H; y++)
         for (int x = 0; x < wide_width; x++) wide_fb[y * wide_width + x] = colors[y][bg[y * wide_width + x]];
     if (!wide_no_sprites) draw_sprites(bg, at, colors);

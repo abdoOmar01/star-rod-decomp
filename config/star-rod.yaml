@@ -39,6 +39,15 @@ hooks:
   "62:DC2F": hook_sprites_recolored
   "62:DCF0": hook_sprites_behind
   "62:DA3C": hook_drawing_order
+  "62:E6CD": hook_room_entered          # the first enemies of a room have been created
+  "62:E799": hook_scrolled              # once per frame, before enemies are created at the edges
+  "62:E926": hook_create                # is this the place of an enemy on the list? (row)
+  "62:E990": hook_create                # ...(column)
+  "62:D9CA": hook_remove                # is an object still near the picture?
+  "62:C06C": hook_waits                 # the game is done and waits for the next picture
+  "34:85D8": hook_visible_left          # is an object in the picture?
+  "34:85ED": hook_visible_right
+  "40:BA43": hook_unbalanced_stack      # bug of the original, see hook
 
 names:
   "62:FFF0": reset
