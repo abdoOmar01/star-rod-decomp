@@ -243,6 +243,13 @@ void sync(uint16_t pc) {
     if (nmi_pending) {
         nmi_pending = 0;
         do_nmi(pc);
+        /* On the NES this takes until the next picture has begun, and the game relies on that:
+         * 24:A283 switches the interrupt off and on. The C functions need less time. */
+        if (run_mode == RUN_C && !interrupt_depth)
+            while (ppu_blanking()) {
+                cycles = ppu_next_event();
+                ppu_catchup();
+            }
         if (smooth && !interrupt_depth && !nmi_pending) {
             boost_from = cycles;
             boost_end = next_event = cycles + BOOST_CYCLES;
@@ -710,7 +717,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
 #define NEED(n) if (i + (n) >= argc) usage();
-        if (!strcmp(a, "--interp")) force_interp = 1;
+        if (!strcmp(a, "--interp")) { force_interp = 1; run_mode = RUN_ORIGINAL; }
         else if (!strcmp(a, "--headless")) opt_headless = 1;
         else if (!strcmp(a, "--fast")) opt_fast = 1;
         else if (!strcmp(a, "-v")) verbose = 1;

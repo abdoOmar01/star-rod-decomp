@@ -187,8 +187,8 @@ static float roll(void) {
     return (dice >> 8) / 16777216.0f;
 }
 
-/* Separate things, such as stars: whole ones are copied to free places. Returns 0
- * if the decoration is not made of such things. */
+/* Separate things, such as stars: whole ones are copied to free places, always two at
+ * the same distance from the middle. Returns 0 if the decoration is not made of such things. */
 #define THINGS 48
 #define MARGIN 4                /* columns that show how crowded it is */
 typedef struct { int w, h, count, cut; uint16_t t[LARGEST][LARGEST]; } thing_t;
@@ -204,7 +204,51 @@ static int holds(const thing_t *b, const thing_t *a, int blank) {
     return 0;
 }
 
-static int place_things(const uint16_t g[ROWS][COLS], int right, int blank, uint16_t out[ROWS][GROWN]) {
+/* what the edge of the picture cuts goes on */
+static void complete(const uint16_t g[ROWS][COLS], int right, int blank, const thing_t *things, int n, uint16_t out[ROWS][GROWN]) {
+    for (int y = 0; y < ROWS; y++) for (int x = 0; x < GROWN; x++) out[y][x] = blank;
+    for (int y = 0; y < ROWS; y++) {
+        const thing_t *best = NULL;
+        int most = 0, from = 0;
+        for (int k = 0; k < n; k++)
+            for (int c = 0; c < things[k].w - 1; c++) {
+                const thing_t *t = &things[k];
+                int u = right ? c : t->w - 1 - c, same = 0;
+                for (int v = 0; v < t->h && y + v < ROWS && same >= 0; v++) {
+                    if (t->t[v][u] == blank) continue;
+                    same = t->t[v][u] == g[y + v][right ? COLS - 1 : 0] ? same + 1 : -1;
+                }
+                if (same > most) { most = same; best = t; from = c + 1; }
+            }
+        for (int v = 0; best && v < best->h && y + v < ROWS; v++)
+            for (int c = from; c < best->w; c++) {
+                int t = best->t[v][right ? c : best->w - 1 - c];
+                if (t != blank && out[y + v][c - from] == blank) out[y + v][c - from] = t;
+            }
+    }
+}
+
+/* Can it stand x columns beside the picture, touching nothing? With `put`: put it there. */
+static int stand(const uint16_t g[ROWS][COLS], int right, int blank, const thing_t *t, int x, int y, int put, uint16_t out[ROWS][GROWN]) {
+    for (int v = 0; v < t->h; v++)
+        for (int u = 0; u < t->w; u++) {
+            int ty = y + v, n = right ? x + u : x + t->w - 1 - u;
+            if (t->t[v][u] == blank || ty < 0 || ty >= ROWS) continue;
+            if (put) {
+                if (n < GROWN) out[ty][n] = t->t[v][u];
+                continue;
+            }
+            static const int8_t dx[] = {0, 1, -1, 0, 0}, dy[] = {0, 0, 0, 1, -1};
+            for (int d = 0; d < 5; d++) {
+                int c = n + dx[d], r = ty + dy[d];
+                if (r < 0 || r >= ROWS || c >= GROWN) continue;
+                if ((c >= 0 ? out[r][c] : g[r][right ? COLS - 1 : 0]) != blank) return 0;
+            }
+        }
+    return 1;
+}
+
+static int place_things(const uint16_t g[ROWS][COLS], int blank, uint16_t left[ROWS][GROWN], uint16_t right[ROWS][GROWN]) {
     static thing_t things[THINGS];
     static uint8_t part[ROWS][COLS], done[ROWS][COLS], large[ROWS][COLS];
     int n = 0, total = 0, known = 0, cells = 0, used[ROWS] = {0};
@@ -274,68 +318,63 @@ static int place_things(const uint16_t g[ROWS][COLS], int right, int blank, uint
     if (total < 4 || known * 10 < cells * 9) return 0;
     for (int i = 0; i < BANDS; i++) wanted[i] = room[i] ? wanted[i] / room[i] * GROWN * ROWS / BANDS : 0;
 
-    for (int y = 0; y < ROWS; y++) for (int x = 0; x < GROWN; x++) out[y][x] = blank;
-    /* what the edge of the picture cuts goes on */
-    for (int y = 0; y < ROWS; y++) {
-        const thing_t *best = NULL;
-        int most = 0, from = 0;
-        for (int k = 0; k < n; k++)
-            for (int c = 0; c < things[k].w - 1; c++) {
-                const thing_t *t = &things[k];
-                int u = right ? c : t->w - 1 - c, same = 0;
-                for (int v = 0; v < t->h && y + v < ROWS && same >= 0; v++) {
-                    if (t->t[v][u] == blank) continue;
-                    same = t->t[v][u] == g[y + v][right ? COLS - 1 : 0] ? same + 1 : -1;
-                }
-                if (same > most) { most = same; best = t; from = c + 1; }
-            }
-        for (int v = 0; best && v < best->h && y + v < ROWS; v++)
-            for (int c = from; c < best->w; c++) {
-                int t = best->t[v][right ? c : best->w - 1 - c];
-                if (t != blank && out[y + v][c - from] == blank) { out[y + v][c - from] = t; filled[(y + v) * BANDS / ROWS]++; }
-            }
+    complete(g, 0, blank, things, n, left);
+    complete(g, 1, blank, things, n, right);
+    for (int y = 0; y < ROWS; y++)
+        for (int x = 0; x < GROWN; x++) filled[y * BANDS / ROWS] += ((left[y][x] != blank) + (right[y][x] != blank)) * .5f;
+    /* New ones, the largest first, each as far from its like (also in the picture) as a few random places allow. */
+    int order[THINGS], area[THINGS] = {0}, all = 0;
+    float cells_wanted = 0;
+    for (int k = 0; k < n; k++) {
+        for (int c = 0; c < LARGEST * LARGEST; c++) area[k] += things[k].t[c / LARGEST][c % LARGEST] != blank;
+        all += area[k] * things[k].count;
+        int i = k;
+        for (; i && area[order[i - 1]] < area[k]; i--) order[i] = order[i - 1];
+        order[i] = k;
     }
-    /* new ones, each as far from the others as a few random places allow */
-    struct { int x, y; } at[256];
-    int placed = 0;
-    dice = 5 + right;
-    for (int turn = 0; turn < 300 && placed < 256; turn++) {
-        int pick = roll() * total, k = 0, bx = 0, by = 0;
-        while ((pick -= things[k].count) >= 0) k++;
-        const thing_t *t = &things[k];
-        float far = -1;
-        for (int i = 0; i < 12; i++) {
-            int x = (int)(roll() * (GROWN + t->w - 1)) - t->w + 1, y = (int)(roll() * (ROWS + t->h - 1)) - t->h + 1, ok = x >= 0;
-            for (int v = 0; v < t->h && ok; v++)
-                for (int u = 0; u < t->w && ok; u++) {
-                    int ty = y + v, n = right ? x + u : x + t->w - 1 - u;
-                    if (t->t[v][u] == blank || ty < 0 || ty >= ROWS) continue;
-                    ok = ty >= first && ty <= last && filled[ty * BANDS / ROWS] < wanted[ty * BANDS / ROWS];
-                    static const int8_t dx[] = {0, 1, -1, 0, 0}, dy[] = {0, 0, 0, 1, -1};
-                    for (int d = 0; d < 5 && ok; d++) {
-                        int c = n + dx[d], r = ty + dy[d];
-                        if (r < 0 || r >= ROWS || c >= GROWN) continue;
-                        ok = (c >= 0 ? out[r][c] : g[r][right ? COLS - 1 : 0]) == blank;
-                    }
+    for (int i = 0; i < BANDS; i++) cells_wanted += wanted[i];
+    dice = 6;
+    for (int o = 0; o < n; o++) {
+        const thing_t *t = &things[order[o]];
+        struct { float x, y; } at[128];
+        int placed = 0, more = t->count * cells_wanted / all + .5f;
+        for (int y = 0; y + t->h <= ROWS; y++)
+            for (int x = 0; x + t->w <= COLS; x++) {
+                int same = 1;
+                for (int v = 0; v < t->h; v++) for (int u = 0; u < t->w; u++) same &= t->t[v][u] == blank || t->t[v][u] == g[y + v][x + u];
+                if (!same || placed + 2 > 64) continue;
+                at[placed].x = -x - t->w * .5f;             /* seen from the left edge, outwards */
+                at[placed++].y = y + t->h * .5f;
+                at[placed].x = x + t->w * .5f - COLS;       /* and from the right one */
+                at[placed++].y = y + t->h * .5f;
+            }
+        for (int turn = 0; turn < 4 * more && more && placed < 128; turn++) {
+            int bx = 0, by = 0;
+            float far = -1;
+            for (int i = 0; i < 40; i++) {
+                int x = roll() * GROWN, y = (int)(roll() * (ROWS + t->h - 1)) - t->h + 1, ok = 1;
+                for (int v = 0; v < t->h && ok; v++) {
+                    int ty = y + v;
+                    if (ty >= 0 && ty < ROWS) ok = ty >= first && ty <= last && filled[ty * BANDS / ROWS] < wanted[ty * BANDS / ROWS];
                 }
-            if (!ok) continue;
-            float near = 1e9f;
-            for (int j = 0; j < placed; j++) {
-                float a = at[j].x - x - t->w * .5f, b = at[j].y - y - t->h * .5f;
-                if (a * a + b * b < near) near = a * a + b * b;
+                if (!ok || !stand(g, 0, blank, t, x, y, 0, left) || !stand(g, 1, blank, t, x, y, 0, right)) continue;
+                float near = 1e9f, mx = x + t->w * .5f, my = y + t->h * .5f;
+                for (int j = 0; j < placed; j++) {
+                    float d = (at[j].x - mx) * (at[j].x - mx) + (at[j].y - my) * (at[j].y - my);
+                    if (d < near) near = d;
+                }
+                if (near > far) { far = near; bx = x; by = y; }
             }
-            if (near > far) { far = near; bx = x; by = y; }
+            if (far < 0) continue;
+            more--;
+            at[placed].x = bx + t->w * .5f;
+            at[placed++].y = by + t->h * .5f;
+            stand(g, 0, blank, t, bx, by, 1, left);
+            stand(g, 1, blank, t, bx, by, 1, right);
+            for (int v = 0; v < t->h; v++)
+                for (int u = 0; u < t->w; u++)
+                    if (t->t[v][u] != blank && by + v >= 0 && by + v < ROWS && bx + u < GROWN) filled[(by + v) * BANDS / ROWS]++;
         }
-        if (far < 0) continue;
-        at[placed].x = bx + t->w / 2;
-        at[placed++].y = by + t->h / 2;
-        for (int v = 0; v < t->h; v++)
-            for (int u = 0; u < t->w; u++) {
-                int c = right ? bx + u : bx + t->w - 1 - u, r = by + v;
-                if (t->t[v][u] == blank || r < 0 || r >= ROWS || c >= GROWN) continue;
-                out[r][c] = t->t[v][u];
-                filled[r * BANDS / ROWS]++;
-            }
     }
     return 1;
 }
@@ -469,24 +508,23 @@ static void scatter_side(const uint16_t g[ROWS][COLS], int right, int blank, uin
 /* Tiles beside name table `page`: left (0) or right (1), nearest first. They
  * stay as they are until the outermost columns of the table change. */
 const uint16_t (*grown(int page, const uint16_t g[30][32], int right))[GROWN] {
-    static uint16_t kept[2][2][ROWS][GROWN], edge[2][2][ROWS][2];
-    static uint8_t known[2][2];
-    uint16_t now[ROWS][2];
-    for (int y = 0; y < ROWS; y++) {
-        now[y][0] = g[y][right ? COLS - 1 : 0];
-        now[y][1] = g[y][right ? COLS - 2 : 1];
-    }
-    if (!known[page][right] || memcmp(now, edge[page][right], sizeof now)) {
-        known[page][right] = 1;
-        memcpy(edge[page][right], now, sizeof now);
-        int blank = blank_of(g);
-        if (scattered(g, blank)) {
-            if (!repeated(g, right, kept[page][right]) && !place_things(g, right, blank, kept[page][right])) scatter_side(g, right, blank, kept[page][right]);
-        } else {
-            learn(g, 1);
-            grow_side(g, right, kept[page][right]);
-            learn(g, 0);
+    static uint16_t kept[2][2][ROWS][GROWN], edge[2][ROWS][4];
+    static uint8_t known[2];
+    uint16_t now[ROWS][4];
+    for (int y = 0; y < ROWS; y++)
+        for (int i = 0; i < 4; i++) now[y][i] = g[y][i < 2 ? i : COLS - 4 + i];
+    if (!known[page] || memcmp(now, edge[page], sizeof now)) {
+        known[page] = 1;
+        memcpy(edge[page], now, sizeof now);
+        int blank = blank_of(g), strewn = scattered(g, blank);
+        if (strewn && repeated(g, 0, kept[page][0]) && repeated(g, 1, kept[page][1])) return kept[page][right];
+        if (strewn && place_things(g, blank, kept[page][0], kept[page][1])) return kept[page][right];
+        learn(g, 1);
+        for (int side = 0; side < 2; side++) {
+            if (strewn) scatter_side(g, side, blank, kept[page][side]);
+            else grow_side(g, side, kept[page][side]);
         }
+        learn(g, 0);
     }
     return kept[page][right];
 }

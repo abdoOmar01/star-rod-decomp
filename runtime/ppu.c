@@ -279,6 +279,9 @@ void ppu_catchup(void) {
     }
 }
 
+/* between two pictures, up to where the next one takes over the scroll position */
+int ppu_blanking(void) { return ev_index > EV_VBLANK && ev_index <= EV_VCOPY; }
+
 uint64_t ppu_next_event(void) {
     return (event_dot(ev_index) + 2) / 3;
 }

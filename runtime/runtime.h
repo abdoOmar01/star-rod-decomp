@@ -52,6 +52,7 @@ extern int nmi_pending;
 void ppu_reset(void);
 void ppu_catchup(void);
 uint64_t ppu_next_event(void);
+int ppu_blanking(void);
 uint8_t ppu_read(uint16_t a);
 void ppu_write(uint16_t a, uint8_t v);
 void ppu_oam_dma(uint8_t page);

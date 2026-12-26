@@ -352,6 +352,7 @@ void decompiled(const entry_t *e, uint16_t addr, fn_t original) {
         return;
     }
     if (run_mode == RUN_ORIGINAL || (trial == TRIAL_ORIGINAL && !e->pointless)) { original(); return; }
+    if (run_mode == RUN_C && !trial && verify_only && !strstr(verify_only, e->name)) { original(); return; }
     if (run_mode == RUN_C || trial) { run_c(e, addr); return; }
     if (e->endless) { original(); return; }
     if (verify_only && !strstr(verify_only, e->name)) { original(); return; }

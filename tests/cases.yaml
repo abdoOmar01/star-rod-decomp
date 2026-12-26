@@ -3,14 +3,16 @@
 # room: go from the first stage to this room (tools/rooms.py) at frame 1920; the pokes at
 #   that frame do the same through an exit: 56A = kind of exit, 55E/55F/56B = through which door.
 # args: more command line options.
+# same_at_full_speed: --play also compares the pictures when the C functions take no time (elsewhere
+#   chance and loading times then differ).
 # play: no = left out of --play, which runs every case smooth and wide: it would be a repetition.
 # Golden logs (tests/golden/<name>.log) hold per-frame RAM hash, cycle count and
 # framebuffer hash; they contain no ROM data.
 cases:
   # title, stories, demonstrations
-  - {name: intro, replay: replays/none.txt, frames: 7000}
+  - {name: intro, replay: replays/none.txt, frames: 7000, same_at_full_speed: yes}
   # file selection, level map, first stage
-  - {name: stage, replay: replays/stage.txt, frames: 3000}
+  - {name: stage, replay: replays/stage.txt, frames: 3000, same_at_full_speed: yes}
   - {name: random_1, replay: replays/random_1.txt, frames: 7000}
   - {name: random_2, replay: replays/random_2.txt, frames: 7000, room: "06D", pokes: ["597=2F", "5E3=06@1920-1920"]}
   - {name: random_3, replay: replays/random_3.txt, frames: 7000, room: "0EC", pokes: ["597=2F", "5E3=0A@1920-1920"]}

@@ -137,15 +137,16 @@ def main():
     for case in cases:
         base = os.path.join(tmp, case["name"])
         a = pool.submit(run, args.exe, case, base + ".log", mode="--verify --scramble --verify-waits 1000" if args.verify else "--keep-time" if args.play else "--original")
-        b = None
+        b = c = None
         if args.diff:
             cov = base + ".cov" if args.coverage else None
             covs += [cov] if cov else []
             b = pool.submit(run, args.exe, case, base + ".interp.log", True, cov)
         if args.play:
             b = pool.submit(run, args.exe, case, base + ".original.log")
-        jobs.append((case, a, b))
-    for case, a, b in jobs:
+            c = pool.submit(run, args.exe, case, base + ".fast.log", mode="")       # C functions take no time at all
+        jobs.append((case, a, b, c))
+    for case, a, b, c in jobs:
         log = os.path.join(tmp, case["name"] + ".log")
         rc, err, stats = a.result()
         status = []
@@ -168,6 +169,14 @@ def main():
         golden = os.path.join(golden_dir, case["name"] + ".log")
         if args.play:
             b.result()
+            late = [int(m[1]) if (m := re.search(r"frames, (\d+) late", x.result()[1])) else 0 for x in (c, b)]
+            if case.get("same_at_full_speed") and (d := picture_diff(os.path.join(tmp, case["name"] + ".fast.log"),
+                                                                     os.path.join(tmp, case["name"] + ".original.log"))):
+                status.append("at full speed: MISMATCH " + d)
+                failed += 1
+            if late[0] > late[1]:
+                status.append("at full speed: %d late frames, the original has %d" % tuple(late))
+                failed += 1
             d = picture_diff(log, os.path.join(tmp, case["name"] + ".original.log"))
             status.append("original: " + ("match" if not d else "MISMATCH " + d))
             if "original main loop" in err:
