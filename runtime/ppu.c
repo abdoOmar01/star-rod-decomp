@@ -101,8 +101,8 @@ static inline uint16_t pal_index(uint16_t a) {
     return a;
 }
 
-void ppu_colors(uint32_t out[32]) {
-    for (int i = 0; i < 32; i++) out[i] = nes_rgb[pal[pal_index((i & 3) ? i : 0)] & ((mask & 1) ? 0x30 : 0x3F)];
+void ppu_line_colors(int line, uint32_t out[32]) {
+    for (int i = 0; i < 32; i++) out[i] = nes_rgb[frame.line_pal[line][(i & 3) ? i : 0] & ((frame.line_mask[line] & 1) ? 0x30 : 0x3F)];
 }
 
 static uint8_t vmem_read(uint16_t a) {
@@ -147,6 +147,10 @@ static void render_line(int line) {
         frame.mask = mask;
         memcpy(frame.oam, oam, sizeof oam);
     }
+    frame.line_mask[line] = mask;
+    frame.line_ctrl[line] = ctrl;
+    memcpy(frame.line_chr[line], chr_ptr, sizeof chr_ptr);
+    memcpy(frame.line_pal[line], pal, sizeof pal);
     frame.line_x[line] = (v & 0x1F) << 3 | fine_x | (v & 0x400) >> 2;
     frame.line_y[line] = (((v >> 5 & 0x1F) << 3 | (v >> 12 & 7)) + ((v & 0x800) ? 240 : 0) + 480 - line) % 480;
     if (!rendering()) {
@@ -338,7 +342,7 @@ void ppu_write(uint16_t a, uint8_t d) {
 void ppu_oam_dma(uint8_t page) {
     for (int i = 0; i < 256; i++) oam[(oam_addr + i) & 0xFF] = rd((page << 8) | i);
     cycles += 513 + (cycles & 1);
-    if (!suspended) wide_oam_dma();
+    if (!suspended) wide_oam_dma(page);
 }
 
 size_t ppu_regs_state(uint8_t *buf, int save) {

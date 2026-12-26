@@ -31,7 +31,14 @@ inline_table_routines: []
 inline_table_sizes: {}
 
 # C functions called before the instruction at bank:address, in recompiled and interpreted code.
-hooks: {}
+hooks:
+  "62:DE11": hook_sprites_cleared_0     # sprite list at $0200 emptied
+  "62:DE20": hook_sprites_cleared_1     # ...at $0300
+  "62:DA8F": hook_sprites               # the four routines that draw a group of sprites
+  "62:DB48": hook_sprites_flipped
+  "62:DC2F": hook_sprites_recolored
+  "62:DCF0": hook_sprites_behind
+  "62:DA3C": hook_drawing_order
 
 names:
   "62:FFF0": reset
