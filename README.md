@@ -103,6 +103,8 @@ build/cmake/star-rod.exe --headless --replay tests/replays/stage.txt --frames 19
 python tools/explore.py --diff --frames 500        # recompiled code against the interpreter
 python tools/explore.py --wide 426 --frames 700    # the wide picture, in every room
 python tools/flicker.py                            # does anything vanish for a moment?
+python tools/regress.py --diff                     # 29 fixed cases against stored logs and the interpreter
+python tools/gallery.py build/gallery              # pictures of all rooms, NES beside wide
 python tools/asm.py                                # does the disassembly still build the same ROM?
 ```
 

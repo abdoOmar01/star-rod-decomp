@@ -1,0 +1,44 @@
+# Regression cases for tools/regress.py.
+# Each case: replay file, frame count, optional pokes (ADDR=VAL@FROM-TO).
+# room: go from the first stage to this room (tools/rooms.py) at frame 1920; the pokes at
+#   that frame do the same through an exit: 56A = kind of exit, 55E/55F/56B = through which door.
+# args: more command line options.
+# play: no = left out of --play, which runs every case smooth and wide: it would be a repetition.
+# Golden logs (tests/golden/<name>.log) hold per-frame RAM hash, cycle count and
+# framebuffer hash; they contain no ROM data.
+cases:
+  # title, stories, demonstrations
+  - {name: intro, replay: replays/none.txt, frames: 7000}
+  # file selection, level map, first stage
+  - {name: stage, replay: replays/stage.txt, frames: 3000}
+  - {name: random_1, replay: replays/random_1.txt, frames: 7000}
+  - {name: random_2, replay: replays/random_2.txt, frames: 7000, room: "06D", pokes: ["597=2F", "5E3=06@1920-1920"]}
+  - {name: random_3, replay: replays/random_3.txt, frames: 7000, room: "0EC", pokes: ["597=2F", "5E3=0A@1920-1920"]}
+  - {name: random_4, replay: replays/random_4.txt, frames: 7000, room: "057", pokes: ["597=2F", "5E3=13@1920-1920"]}
+  # rotating tower; goal game; the six bosses and Nightmare
+  - {name: tower, replay: replays/random_1.txt, frames: 4000, room: "0CD"}
+  - {name: goal, replay: replays/mash.txt, frames: 4000, room: "02A"}
+  - {name: boss_1, replay: replays/random_1.txt, frames: 4500, room: "008", pokes: ["597=2F"]}
+  - {name: boss_2, replay: replays/random_2.txt, frames: 4500, room: "009", pokes: ["597=2F"]}
+  - {name: boss_3, replay: replays/random_3.txt, frames: 4500, room: "00A", pokes: ["597=2F"]}
+  - {name: boss_4, replay: replays/random_4.txt, frames: 4500, room: "00B", pokes: ["597=2F"]}
+  - {name: boss_5, replay: replays/random_1.txt, frames: 4500, room: "00C", pokes: ["597=2F"]}
+  - {name: boss_6, replay: replays/random_2.txt, frames: 4500, room: "00D", pokes: ["597=2F"]}
+  - {name: boss_7, replay: replays/random_3.txt, frames: 4500, room: "00E", pokes: ["597=2F"]}
+  - {name: nightmare_1, replay: replays/random_4.txt, frames: 4500, room: "00F", pokes: ["597=2F"]}
+  - {name: nightmare_2, replay: replays/random_1.txt, frames: 4500, room: "010", pokes: ["597=2F"]}
+  # through doors of the level maps
+  - {name: crane, replay: replays/mash.txt, frames: 5000, pokes: ["55E=0@1920-1920", "55F=0@1920-1920", "56A=1@1920-1920", "56B=1@1920-1920"]}
+  - {name: egg, replay: replays/mash.txt, frames: 5000, pokes: ["55E=1@1920-1920", "55F=0@1920-1920", "56A=1@1920-1920", "56B=1@1920-1920"]}
+  - {name: draw, replay: replays/mash.txt, frames: 5000, pokes: ["55E=2@1920-1920", "55F=0@1920-1920", "56A=1@1920-1920", "56B=C@1920-1920"]}
+  - {name: museum, replay: replays/mash.txt, frames: 3500, pokes: ["55E=0@1920-1920", "55F=0@1920-1920", "56A=1@1920-1920", "56B=2@1920-1920"]}
+  - {name: arena, replay: replays/mash.txt, frames: 4500, pokes: ["55E=1@1920-1920", "55F=0@1920-1920", "56A=1@1920-1920", "56B=8@1920-1920"]}
+  - {name: warp_star, replay: replays/mash.txt, frames: 3500, pokes: ["55E=0@1920-1920", "55F=0@1920-1920", "56A=1@1920-1920", "56B=7@1920-1920"]}
+  # other exits: last life lost, stage done (saves), level done, the ending
+  - {name: game_over, replay: replays/mash.txt, frames: 4500, pokes: ["599=0@1920-1920", "56A=3@1920-1920"]}
+  - {name: stage_done, replay: replays/mash.txt, frames: 3500, pokes: ["56A=4@1920-1920"]}
+  - {name: level_done, replay: replays/mash.txt, frames: 4500, pokes: ["56A=5@1920-1920"]}
+  - {name: ending, replay: replays/stage.txt, frames: 9000, pokes: ["56A=8@1920-1920"]}
+  # the way it is played: wide, no sprite limits, no slowdown
+  - {name: stage_wide, play: no, replay: replays/random_1.txt, frames: 6000, args: "--width 426 --smooth"}
+  - {name: boss_wide, play: no, replay: replays/random_4.txt, frames: 4000, room: "00B", args: "--width 640 --smooth", pokes: ["597=2F"]}
