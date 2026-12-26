@@ -276,8 +276,10 @@ static void find_data_dir(void) {
     }
     snprintf(quick_save_path, sizeof quick_save_path, "%sstar-rod.state", data_dir);
 }
-#define SAVE_FROM 0x0000
-#define SAVE_TO 0x2000
+/* $7903-$79E6: three files of 38 bytes, each twice: checksum (sum, exclusive or), then
+ * what 61:BDDC lists: percentage, lives, score, level, the doors already opened... */
+#define SAVE_FROM 0x1903
+#define SAVE_TO 0x19E7
 static uint8_t sram_saved[sizeof wram];   /* what the file holds, or gets now */
 
 static int sram_write(const char *path) {
