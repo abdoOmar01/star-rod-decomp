@@ -1,5 +1,9 @@
 # Changes to the scenery that tools/scenery.py makes up beside narrow rooms.
 
-# Rooms (hexadecimal) whose outermost column of blocks is simply repeated:
-# the level maps have a plain border.
-repeat: ["000", "001", "002", "003", "004", "005", "006"]
+# Rooms (hexadecimal) whose outermost column of blocks is simply repeated, as it is
+# at the moment: the level maps have a plain border, which the game itself fills in.
+repeat: ["000", "001", "002", "003", "004", "005", "006", "13E", "145"]
+
+# Rooms with layers of plain colour: straight edges between them are right there.
+# Elsewhere they are avoided, as they make boxes of clouds.
+level: ["01E", "01F", "020", "021", "022", "023", "024", "08D"]

@@ -79,8 +79,13 @@ def all_rooms():
     return [Room(rom, n) for n in range(COUNT)]
 
 
+GOAL = 0x2A             # the game at the end of a stage, no door leads there
+
+
 def entrances(number):
     """(screen, position) where doors lead into the room; position = x << 4 | y in blocks"""
+    if number == GOAL:
+        return [(5, 0x28)]
     found = []
     for r in all_rooms():
         for d in r.doors:

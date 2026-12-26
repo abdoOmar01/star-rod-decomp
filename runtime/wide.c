@@ -584,10 +584,8 @@ void wide_compose(int check) {
             for (int y = field_h; y < NES_H; y++) memcpy(bg + y * wide_width + margin, f->bg + y * NES_W, NES_W);
         extend(bg, margin, field_h, NES_H);
     } else extend_tiles(bg, at);
-    if (loop) {
-        extend_endless(bg, at);
-        extend(bg, at, field_h, NES_H);
-    }
+    if (loop) extend_endless(bg, at);
+    if (!wide_in_room && field_h > 170 && field_h < 226) extend(bg, at, field_h, NES_H);    /* the status */
     for (int y = 0; y < NES_H; y++)
         for (int x = 0; x < wide_width; x++) wide_fb[y * wide_width + x] = colors[y][bg[y * wide_width + x]];
     if (!wide_no_sprites) draw_sprites(bg, at, loop, colors);
