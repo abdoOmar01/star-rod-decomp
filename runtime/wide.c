@@ -62,16 +62,50 @@ typedef struct {
     int count, front, back;     /* sprites added from either end */
     sprite_t s[MAX_SPRITES];
     uint8_t expect[256];        /* the game's list if only the four routines wrote to it */
+    int cam_x, cam_y;
 } list_t;
 static list_t lists[2], shown;
 
+/* What leaves a narrow room is removed in the middle of the scenery beside it.
+ * Its last picture goes on to the edge of the wide one. */
+typedef struct { int frames, count, object, vx, vy; sprite_t s[16]; } ghost_t;     /* positions in the room */
+static ghost_t ghosts[8];
+static int last_x[18], last_y[18];      /* of each object */
+
+static void move_ghosts(void) {
+    for (ghost_t *g = ghosts; g < ghosts + 8; g++) {
+        if (!g->frames) continue;
+        g->frames--;
+        for (int i = 0; i < g->count; i++) { g->s[i].x += g->vx; g->s[i].y += g->vy; }
+    }
+}
+
+static void add_ghost(int object, int x, int y) {
+    const list_t *l = &lists[~wram[FRAME] & 1];
+    ghost_t *g = ghosts;
+    while (g < ghosts + 7 && g->frames) g++;
+    int vx = x - last_x[object], vy = y - last_y[object];
+    if (!vx || vx < -12 || vx > 12 || vy < -12 || vy > 12) return;
+    *g = (ghost_t){.frames = WIDE_MAX / 2 / (vx < 0 ? -vx : vx), .object = object, .vx = vx, .vy = vy};
+    for (int i = 0; i < l->count && g->count < 16; i++) {
+        if (l->s[i].object != object) continue;
+        g->s[g->count] = l->s[i];
+        g->s[g->count].x += l->cam_x + vx;
+        g->s[g->count].y += l->cam_y + vy;
+        g->s[g->count++].slot = -1;
+    }
+    if (!g->count) g->frames = 0;
+}
+
 static void clear_list(int n) {
     if (suspended) return;
+    lists[n].cam_x = ram16(CAMERA_X);
+    lists[n].cam_y = ram16(CAMERA_Y);
     lists[n].count = lists[n].front = lists[n].back = 0;
     memset(lists[n].expect, 0xF0, 256);
 }
-void hook_sprites_cleared_0(void) { clear_list(0); }
-void hook_sprites_cleared_1(void) { clear_list(1); }
+void hook_sprites_cleared_0(void) { clear_list(0); move_ghosts(); }
+void hook_sprites_cleared_1(void) { clear_list(1); move_ghosts(); }
 
 static int s16(int lo) { return (int16_t)(ram[lo] | ram[lo + 1] << 8); }
 
@@ -80,6 +114,8 @@ static void add_group(int y, uint8_t flip, uint8_t keep, uint8_t set, int behind
     if (suspended) return;
     list_t *l = &lists[wram[FRAME] & 1];
     uint16_t p = ram16(0x16) + y;
+    l->cam_x = ram16(CAMERA_X);
+    l->cam_y = ram16(CAMERA_Y);
     int count = rd(p++), base_x = s16(0x6A), base_y = s16(0x6C);
     uint8_t at = ram[behind ? 0x69 : 0x68];
     if (!count) count = 256;
@@ -117,6 +153,16 @@ void hook_drawing_order(void) {
     if (smooth) fC = 0;
 }
 
+static void show_ghosts(void) {
+    for (const ghost_t *g = ghosts; g < ghosts + 8; g++)
+        for (int i = 0; g->frames && i < g->count && shown.count < MAX_SPRITES; i++) {
+            sprite_t *s = &shown.s[shown.count++];
+            *s = g->s[i];
+            s->x -= shown.cam_x;
+            s->y -= shown.cam_y;
+        }
+}
+
 /* The list goes on screen. Whatever else changed it counts too. */
 void wide_oam_dma(uint8_t page) {
     if (page != 2 && page != 3) { shown.count = 0; return; }
@@ -136,6 +182,7 @@ void wide_oam_dma(uint8_t page) {
         }
         if (s) { s->x = o[3]; s->y = o[0] >= 0xEF ? NES_H : o[0] + 1; s->tile = o[1]; s->attr = o[2]; s->slot = i; }
     }
+    show_ghosts();
 }
 
 /* bg = background as palette indexes, at = place of the original picture */
@@ -292,6 +339,16 @@ typedef struct { int x0, x1, y0, y1; } zone_t;      /* blocks */
 static zone_t zone;             /* where enemies have been created already */
 static uint8_t waiting[256];    /* there was no object left for them */
 
+/* Objects 0-8 are Kirby and his attacks, 9-17 all others. If those are all in
+ * use, what an enemy throws becomes one of Kirby's attacks: so some stay free. */
+#define TYPES 0x128             /* work RAM: $6128, b7 = free */
+#define KEEP_FREE 3
+static int objects_left(void) {
+    int n = 0;
+    for (int i = 9; i < 18; i++) n += wram[TYPES + i] >> 7;
+    return n;
+}
+
 static int in_zone(const zone_t *z, int x, int y) { return x >= z->x0 && x <= z->x1 && y >= z->y0 && y <= z->y1; }
 
 static void call(uint16_t addr, uint8_t a, uint8_t y) {
@@ -320,6 +377,7 @@ static void create_enemies(void) {
             if (!in_zone(&zone, bx, by)) { waiting[n] = 0; continue; }
             int px = bx * 16 + 8 - cam_x;
             if (in_zone(&old, bx, by) && !(waiting[n] && (px < -8 || px >= NES_W + 8))) continue;
+            if (objects_left() <= KEEP_FREE && (px < -8 || px >= NES_W + 8)) { waiting[n] = 1; continue; }
             ram[ENTRY_SCREEN_X] = s % w;
             ram[ENTRY_SCREEN_Y] = s / w;
             call(0xE9BB, 0, n);
@@ -335,6 +393,7 @@ static int widened(void) { return wide_width > NES_W && !suspended; }
 
 void hook_room_entered(void) {
     zone = (zone_t){0, -1, 0, -1};
+    memset(ghosts, 0, sizeof ghosts);
     memset(waiting, 0, sizeof waiting);
     if (widened()) create_enemies();
 }
@@ -350,7 +409,14 @@ static int near_picture(int x, int border) {
     return x >= -at - border && x < wide_width - at + border;
 }
 void hook_remove(void) {
-    if (widened() && near_picture(s16(0x6A), 32)) fZ = 1;
+    if (!widened() || rX >= 18) return;
+    /* never farther outside the room than in the original: nothing is there to stand on */
+    int x = s16(0x6A) + ram16(CAMERA_X), y = wram[0x98 + rX] | wram[0xAA + rX] << 8, room = wram[ROOM_W] * NES_W;
+    int inside = x >= -16 && x < room + 16;
+    if (inside && near_picture(s16(0x6A), 32)) fZ = 1;
+    else if (!inside && near_picture(s16(0x6A), 16)) add_ghost(rX, x, y);
+    last_x[rX] = x;
+    last_y[rX] = y;
 }
 static int object_near(void) { return near_picture((int16_t)((wram[0x74 + rX] | wram[0x86 + rX] << 8) - ram16(CAMERA_X)), 0); }
 void hook_visible_left(void) {
@@ -358,6 +424,12 @@ void hook_visible_left(void) {
 }
 void hook_visible_right(void) {
     if (widened() && object_near()) fN = 1;
+}
+
+/* rY = one of Kirby's attacks; its kind + 1 selects one of 15 routines. When it
+ * is not an attack at all, see objects_left(), the original jumps anywhere. */
+void hook_attack(void) {
+    if (smooth && (uint8_t)(wram[0x200 + rY] + 1) >= 15) fN = 1;
 }
 
 /* A bug of the original: when Bonkers or another of the big ones is pushed to

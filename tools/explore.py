@@ -92,6 +92,7 @@ def main():
     ap.add_argument("--seed0", type=int, default=0)
     ap.add_argument("--frames", type=int, default=2500)
     ap.add_argument("--rooms", default="")
+    ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() - 1))
     ap.add_argument("--diff", action="store_true")
     ap.add_argument("--wide", type=int, help="play in a smooth picture of this width, report slow frames and wrong pictures")
     ap.add_argument("--merge", nargs="*", help="only add these coverage files")
@@ -101,7 +102,7 @@ def main():
         return
     which = [int(x, 16) for x in a.rooms.split(",")] if a.rooms else range(rooms.COUNT)
     cov, misses, bad, wide = set(), {}, 0, []
-    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(max(1, os.cpu_count() - 1)) as pool:
+    with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
         jobs = [pool.submit(run, a.exe, r, a.seed0 + s, a.frames, folder, a.diff, a.wide) for r in which for s in range(a.seeds)]
         for j in concurrent.futures.as_completed(jobs):
             room, seed, out = j.result()

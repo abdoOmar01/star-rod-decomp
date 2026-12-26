@@ -47,6 +47,7 @@ hooks:
   "62:C06C": hook_waits                 # the game is done and waits for the next picture
   "34:85D8": hook_visible_left          # is an object in the picture?
   "34:85ED": hook_visible_right
+  "57:8034": hook_attack                # does one of Kirby's attacks hit this object?
   "40:BA43": hook_unbalanced_stack      # bug of the original, see hook
 
 names:
