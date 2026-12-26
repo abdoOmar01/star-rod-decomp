@@ -32,6 +32,7 @@ long wide_checked, wide_mismatched;
 #define ROOM 0x55E
 #define FRAME 0x3D              /* work RAM: $603D */
 #define OBJECT 0x6E             /* the one that is being drawn or moved */
+#define TYPES 0x128             /* of the objects; b7 = free */
 /* work RAM: the room */
 #define ROOM_DATA 0x7EE
 #define ROOM_W 0x7EE            /* in screens */
@@ -181,6 +182,20 @@ void wide_oam_dma(uint8_t page) {
             s->object = 0xFF;
         }
         if (s) { s->x = o[3]; s->y = o[0] >= 0xEF ? NES_H : o[0] + 1; s->tile = o[1]; s->attr = o[2]; s->slot = i; }
+    }
+    if (wide_sprite_log) {      /* frame; object:type:number of sprites drawn / number the NES would show */
+        int all[19] = {0}, nes[19] = {0}, line[NES_H + 32] = {0};
+        for (int k = 0; k < shown.count; k++) all[shown.s[k].object < 18 ? shown.s[k].object : 18]++;
+        for (int i = 0; i < 64; i++) {
+            int y = m[i * 4], hidden = 0, who = 18;
+            if (y >= 0xEF) continue;
+            for (int r = 1; r <= 16; r++) hidden += line[y + r]++ >= 8;
+            for (int k = 0; k < shown.count; k++) if (shown.s[k].slot == i && shown.s[k].object < 18) who = shown.s[k].object;
+            nes[who] += hidden < 16;
+        }
+        fprintf(wide_sprite_log, "%ld", frame_no);
+        for (int i = 0; i < 18; i++) if (!(wram[TYPES + i] & 0x80)) fprintf(wide_sprite_log, " %d:%02X:%d/%d", i, wram[TYPES + i], all[i], nes[i]);
+        fputc('\n', wide_sprite_log);
     }
     show_ghosts();
 }
@@ -341,7 +356,6 @@ static uint8_t waiting[256];    /* there was no object left for them */
 
 /* Objects 0-8 are Kirby and his attacks, 9-17 all others. If those are all in
  * use, what an enemy throws becomes one of Kirby's attacks: so some stay free. */
-#define TYPES 0x128             /* work RAM: $6128, b7 = free */
 #define KEEP_FREE 3
 static int objects_left(void) {
     int n = 0;
