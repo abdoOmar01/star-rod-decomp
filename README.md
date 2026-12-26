@@ -104,6 +104,10 @@ python tools/explore.py --diff --frames 500        # recompiled code against the
 python tools/explore.py --wide 426 --frames 700    # the wide picture, in every room
 python tools/flicker.py                            # does anything vanish for a moment?
 python tools/regress.py --diff                     # 29 fixed cases against stored logs and the interpreter
+python tools/regress.py --verify                   # every call of a C function in src/ against the original code
+python tools/regress.py --play                     # play with the C code, compare the pictures
+python tools/explore.py --verify --seeds 1 --frames 400     # the same comparison in all rooms
+python tools/live.py                               # can callers still read something a C function leaves out?
 python tools/gallery.py build/gallery              # pictures of all rooms, NES beside wide
 python tools/asm.py                                # does the disassembly still build the same ROM?
 ```
@@ -113,7 +117,7 @@ python tools/asm.py                                # does the disassembly still 
 | Part | State |
 |---|---|
 | Playable game, widescreen, 60 FPS, no flicker | done |
-| Readable C in place of the generated code | not started |
+| Readable C in place of the generated code (`src/`) | begun, see `tools/progress.py` |
 | Rooms, graphics and music as files that can be edited | not started |
 
 Found a room where the scenery looks wrong, or an enemy that behaves strangely? Please open an issue with a screenshot.

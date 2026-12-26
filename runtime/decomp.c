@@ -22,7 +22,7 @@
 #include "decomp.h"
 #include "runtime.h"
 
-int run_mode, scramble_scratch, suspended, timed, c_depth;
+int run_mode, keep_time, scramble_scratch, suspended, timed, c_depth;
 long timed_budget;
 
 static enum { NONE, TRIAL_ORIGINAL, TRIAL_C } trial;
@@ -141,15 +141,19 @@ static void collect(result_t *r) {
     mapper_state(r->mapper, 1);
 }
 
+#define SCRATCH_MAX (sizeof ((entry_t *)0)->scratch / sizeof ((entry_t *)0)->scratch[0])
 static int is_scratch(const entry_t *e, int a) {
     if (a < 0x100)
-        for (size_t i = 0; i < sizeof e->scratch; i++)
-            if (a && e->scratch[i] == a) return 1;
+        for (size_t i = 0; i < SCRATCH_MAX && e->scratch[i]; i++)
+            if ((e->scratch[i] & 0x7FF) == a) return 1;
     return 0;
 }
 
 /* The bank register that was selected last: every bank switch selects its own. */
 #define SELECT_SHADOW 0x38
+
+/* variables of the frame and raster interrupts: what is there after waiting means nothing */
+#define NMI_TEMP(a) ((a) == 0x13 || (a) == 0x14 || (a) == 0x65)
 
 static int compare(const entry_t *e, const result_t *o, const result_t *c) {
     static const char *const names[8] = {"A", "X", "Y", "carry", "zero", "negative", "overflow", "S"};
@@ -163,7 +167,7 @@ static int compare(const entry_t *e, const result_t *o, const result_t *c) {
     int s = o->reg[7];
     for (int a = 0; a < (int)sizeof o->ram; a++) {
         if (a >= 0x100 && a <= 0x100 + s) continue;         /* dead stack */
-        if (o->ram[a] != c->ram[a] && a != SELECT_SHADOW && !is_scratch(e, a) && !(e->ignored && e->ignored(o->ram, a))) DIFFER(" $%04X=%02X/%02X", a, o->ram[a], c->ram[a]);
+        if (o->ram[a] != c->ram[a] && a != SELECT_SHADOW && !(timed && NMI_TEMP(a)) && !is_scratch(e, a) && !(e->ignored && e->ignored(o->ram, a))) DIFFER(" $%04X=%02X/%02X", a, o->ram[a], c->ram[a]);
     }
     for (int a = 0; a < (int)sizeof o->wram; a++)
         if (o->wram[a] != c->wram[a]) DIFFER(" $%04X=%02X/%02X", 0x6000 + a, o->wram[a], c->wram[a]);
@@ -304,7 +308,49 @@ static uint8_t rubbish(void) {
     return seed >> 24;
 }
 
+/* How long does the original take? -> cycles, 0 if it waits for something */
+static uint64_t time_of(fn_t original) {
+    static uint8_t *before;
+    static result_t unused;
+    static shadow_t shadow_before[SHADOW_KEPT];
+    if (!before) before = malloc(trial_state(NULL, 1));
+    trial_state(before, 1);
+    int level = ssp, first = level > SHADOW_KEPT ? level - SHADOW_KEPT : 0, depth = c_depth;
+    memcpy(shadow_before, shadow + first, sizeof shadow_before);
+    uint64_t old_event = next_event, from = cycles;
+    volatile uint64_t cost = 0;
+    suspended = 1;
+    trial_result = &unused;
+    trial_result->napu = 0;
+    trial = TRIAL_ORIGINAL;
+    trial_limit = next_event = cycles + 2000000;
+    if (setjmp(trial_abort) == 0) {
+        run_to_return(original);
+        if (ssp == level - 1) cost = cycles - from;
+    }
+    c_depth = depth;
+    next_fn = NULL;
+    next_pending = 0;
+    trial_state(before, 0);
+    ssp = level;
+    memcpy(shadow + first, shadow_before, sizeof shadow_before);
+    trial = NONE;
+    suspended = 0;
+    next_event = old_event;
+    return cost;
+}
+
 void decompiled(const entry_t *e, uint16_t addr, fn_t original) {
+    if (keep_time && run_mode == RUN_C && !trial && !c_depth) {
+        uint64_t cost = time_of(original);
+        if (!cost || (verify_only && !strstr(verify_only, e->name))) { original(); return; }          /* it waits: --verify-waits compares it */
+        for (; cost; cost -= cost < 100 ? cost : 100) {     /* with the interrupts that come meanwhile */
+            SYNC(addr);
+            cycles += cost < 100 ? cost : 100;
+        }
+        run_c(e, addr);
+        return;
+    }
     if (run_mode == RUN_ORIGINAL || (trial == TRIAL_ORIGINAL && !e->pointless)) { original(); return; }
     if (run_mode == RUN_C || trial) { run_c(e, addr); return; }
     if (e->endless) { original(); return; }
@@ -325,8 +371,7 @@ void decompiled(const entry_t *e, uint16_t addr, fn_t original) {
     if (!(e->keeps & NEGATIVE)) fN = rubbish() & 1;
     if (!(e->keeps & OVERFLOW_FLAG)) fV = rubbish() & 1;
     if (scramble_scratch)
-        for (size_t i = 0; i < sizeof e->scratch; i++)
-            if (e->scratch[i]) ram[e->scratch[i]] = rubbish();
+        for (size_t i = 0; i < SCRATCH_MAX && e->scratch[i]; i++) ram[e->scratch[i] & 0x7FF] = rubbish();
 }
 
 /* ---- services for src/ ---- */

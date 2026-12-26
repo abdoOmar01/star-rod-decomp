@@ -62,8 +62,100 @@ names:
   "62:C0BE": draw_block_inline
   "62:C43A": unpack
   "62:C8DD": random
+  "62:C057": nmi_off
+  "62:C061": nmi_on
+  "62:C082": hide_picture
+  "62:C086": show_picture
+  "62:C08D": tile_address
+  "62:C0DA": draw_block
+  "62:C175": draw_row
+  "62:C22F": send_queue
+  "62:C282": send_palette
+  "62:C2C2": read_controllers
+  "62:C301": read_pad
+  "62:C32C": find_pressed
+  "62:C3A4": set_scroll
+  "62:C401": set_chr_banks
+  "62:C42B": mirror_vertical
+  "62:C42F": mirror_horizontal
+  "62:C698": multiply
+  "62:C90E": change_colors
+  "62:C94C": brighten
+  "62:C95B": show_colors
+  "62:C977": show_background_colors
+  "62:C996": darken
+  "62:C9B1": shade
+  "62:C9E7": set_cell_colors
+  "62:D864": move_object_plain
+  "62:D86B": move_with_kirby
+  "62:D871": move_object
+  "62:D8A6": move_camera
+  "62:D8D5": show_at_place
+  "62:D8F8": show_beside_kirby
+  "62:D923": show_in_room
+  "62:D968": drawn_at_place
+  "62:D97D": drawn_in_room
+  "62:E265": skip_two_script_bytes
+  "62:E26A": script_speed_x
+  "62:E298": stop_shaking
+  "62:E2A1": script_shake
+  "62:D7B1": next_script_byte
+  "62:D7BC": skip_script_bytes
 
 # RAM variables, address: name or [name, size]; 2 bytes are one number unless marked `bytes`.
 ram_names:
+  "1E": [script_place, 2]
+  "35": ppu_ctrl
+  "36": ppu_mask
+  "37": display_on
   "38": bank_select
+  "39": frame_begun
+  "3A": [held, 2, bytes]
+  "3C": [pressed, 2, bytes]
+  "3E": [random_seed, 2]
+  "40": queue_end
+  "41": queue_start
+  "42": [chr_banks, 6]
+  "48": bank_8000
+  "49": bank_A000
+  "4A": mirroring
+  "6A": [drawn_x, 2]
+  "6C": [drawn_y, 2]
+  "6E": this_object                 # slot, 1 = Kirby
+  # 18 objects: position in the room in 1/256 pixels, 3 bytes each
+  "70": [object_x_fraction, 18]
+  "82": [object_x_low, 18]
+  "94": [object_x_high, 18]
+  "A6": [object_y_fraction, 18]
+  "B8": [object_y_low, 18]
+  "CA": [object_y_high, 18]
+  "DC": camera_x_fraction
+  "DD": [camera_x, 2]
+  "DF": camera_y_fraction
+  "E0": [camera_y, 2]
+  "E2": [camera_speed_x, 2]         # in 1/256 pixels per frame
+  "E4": [camera_speed_y, 2]
+  "EA": scenery_y
+  "EB": scenery_x
+  "0100": [shown_colors, 32]        # colours of a fade, at the unused end of the stack
+  "0182": [room_colors, 32]
+  "01A2": brightness                # signed, 0 = normal
+  "01A3": shake_x
+  "01A4": shake_y
+  "01A5": chr_bank_0_raster         # 1: the raster interrupt chooses this bank
+  "0400": [tile_queue, 256]
+  "0500": palette_changed
+  "051E": scroll_mode
+  "6000": [palette, 32]
+  "6021": [held_before, 2, bytes]
+  "6074": [shown_x_low, 18]         # where they are drawn, not limited to the picture
+  "6086": [shown_x_high, 18]
+  "6098": [shown_y_low, 18]
+  "60AA": [shown_y_high, 18]
+  "60E0": [speed_x_low, 18]
+  "60F2": [speed_x_high, 18]
+  "6104": [speed_y_low, 18]
+  "6116": [speed_y_high, 18]
+  "61DC": [facing, 18]              # b7: left
+  "66ED": [attributes, 128]         # copy of the colour tables of both pages
 data: []

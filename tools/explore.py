@@ -4,6 +4,7 @@
 
 Without --diff the interpreter runs and merges what it executes into tests/coverage.txt.
 About a minute for 327 rooms x 2500 frames on 16 threads.
+With --verify every call of a C function in src/ is compared with the original.
 With --diff recompiled code and interpreter must give the same log in every run.
 Needs build/play/stage.state (python tools/play.py builds it from tests/replays/stage.txt).
 """
@@ -37,7 +38,7 @@ def buttons(rng, frames):
     return "\n".join(lines) + "\n"
 
 
-def run(exe, room, seed, frames, folder, diff, wide):
+def run(exe, room, seed, frames, folder, diff, wide, verify):
     rng = random.Random(room * 1000 + seed)
     base = os.path.join(folder, "%03X_%d" % (room, seed))
     with open(base + ".txt", "w") as f:
@@ -54,6 +55,16 @@ def run(exe, room, seed, frames, folder, diff, wide):
         out["err"] = p.stderr if p.returncode else None
         m = re.search(r"rooms: (\d+) frames, (\d+) late, (\d+) of", p.stderr)
         out["wide"] = tuple(map(int, m.groups())) if m else (0, 0, 0)
+    elif verify:
+        logs = []
+        for mode in ("--original", "--verify --scramble"):
+            p = subprocess.run(cmd + mode.split() + ["--ramlog", base + ".log"], capture_output=True, text=True)
+            logs.append([l.split()[2:] for l in open(base + ".log")])       # cycles and picture
+            os.remove(base + ".log")
+        found = [l for l in p.stderr.splitlines() if l.startswith("MISMATCH")]
+        out["err"] = found[0] if found else p.stderr if p.returncode and "verify f_" not in p.stderr else None
+        if logs[0] != logs[1]:
+            out["differs"] = next((str(START + i) for i, (x, y) in enumerate(zip(*logs)) if x != y), "length")
     elif diff:
         logs = []
         for mode in ("--original", "--interp"):
@@ -94,6 +105,7 @@ def main():
     ap.add_argument("--rooms", default="")
     ap.add_argument("--jobs", type=int, default=max(1, os.cpu_count() - 1))
     ap.add_argument("--diff", action="store_true")
+    ap.add_argument("--verify", action="store_true", help="compare every C function in src/ with the original")
     ap.add_argument("--wide", type=int, help="play in a smooth picture of this width, report slow frames and wrong pictures")
     ap.add_argument("--merge", nargs="*", help="only add these coverage files")
     a = ap.parse_args()
@@ -103,7 +115,7 @@ def main():
     which = [int(x, 16) for x in a.rooms.split(",")] if a.rooms else range(rooms.COUNT)
     cov, misses, bad, wide = set(), {}, 0, []
     with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        jobs = [pool.submit(run, a.exe, r, a.seed0 + s, a.frames, folder, a.diff, a.wide) for r in which for s in range(a.seeds)]
+        jobs = [pool.submit(run, a.exe, r, a.seed0 + s, a.frames, folder, a.diff, a.wide, a.verify) for r in which for s in range(a.seeds)]
         for j in concurrent.futures.as_completed(jobs):
             room, seed, out = j.result()
             if out.get("err"):
@@ -121,6 +133,8 @@ def main():
         print("%d runs, %d bad: %d frames in rooms, %d late, %d pictures differ" % ((len(jobs), bad) + tuple(sum(w[i] for w in wide) for i in range(3))))
         for i, what in ((1, "late"), (2, "different")):
             print("most %s:" % what, *("%03X/%d:%d" % (w[3], w[4], w[i]) for w in sorted(wide, key=lambda w: -w[i])[:12] if w[i]))
+    elif a.verify:
+        print("%d runs, %d bad" % (len(jobs), bad))
     elif a.diff:
         print("%d runs, %d bad, %d places fell back to the interpreter" % (len(jobs), bad, len(misses)))
         print(*sorted(misses, key=misses.get, reverse=True)[:40])

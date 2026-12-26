@@ -21,8 +21,10 @@ typedef struct {
     int endless;            /* never returns: not compared as a whole */
     int pointless;          /* only takes time: leave it out of trial runs too */
     int (*ignored)(const uint8_t *memory, int a);   /* this address may differ */
-    uint8_t scratch[80];    /* zero page temporaries that callers do not read back */
+    uint16_t scratch[40];   /* zero page temporaries that callers do not read back; ZERO_PAGE_0 = $0000 */
 } entry_t;
+
+#define ZERO_PAGE_0 0x800       /* its mirror: a 0 ends the list */
 
 #define ENTRY(fn, ...)                                                        \
     static void fn##_body(void);                                              \
@@ -34,6 +36,7 @@ typedef struct {
 
 enum { RUN_C, RUN_ORIGINAL, RUN_VERIFY };
 extern int run_mode;
+extern int keep_time;                   /* RUN_C, but every function takes as long as the original */
 extern int scramble_scratch;            /* --verify: also destroy .scratch after each call */
 extern int suspended;                   /* trial run: rolled back afterwards, nothing is shown or heard */
 extern int timed;                       /* trial run in which time passes nevertheless */

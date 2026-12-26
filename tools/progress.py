@@ -11,8 +11,8 @@ import recomp  # noqa: E402
 from live import replaced  # noqa: E402
 from rom import Rom  # noqa: E402
 
-PARTS = {0: "names", 19: "scripts, menus", 20: "title menu, scenes", 23: "battle", 24: "save slot window",
-         25: "windows, scenes", 26: "intro, ending", 27: "sound of the ending", 28: "sound", 30: "map, objects, core"}
+PARTS = {18: "drawing of rooms", 19: "rooms, camera", 29: "sound", 33: "Kirby", 34: "Kirby, abilities", 62: "core"}
+PARTS.update(dict.fromkeys(range(35, 48), "enemies, bosses"))
 
 
 def main():

@@ -663,7 +663,8 @@ static void usage(void) {
             "  --original          run the recompiled 6502 code only, not the C versions in src/\n"
             "  --verify            compare every C version with the original on each call\n"
             "  --verify-waits N    also functions that wait, for N frames each (default 0)\n"
-            "  --verify-only LIST  only these functions, for example \"f_20_9400 f_28_8000\"\n"
+            "  --verify-only LIST  only these functions, for example \"f_62_C698 f_62_C43A\"\n"
+            "  --keep-time         play with the C versions, but let each take as long as the original\n"
             "  --scramble          with --verify: also destroy declared scratch variables\n"
             "  --headless          no window/audio, run as fast as possible\n"
             "  --fast              no frame pacing\n"
@@ -717,6 +718,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--scale")) { NEED(1); opt_scale = atoi(argv[++i]); }
         else if (!strcmp(a, "--original")) run_mode = RUN_ORIGINAL;
         else if (!strcmp(a, "--verify")) run_mode = RUN_VERIFY;
+        else if (!strcmp(a, "--keep-time")) keep_time = 1;
         else if (!strcmp(a, "--verify-waits")) { NEED(1); timed_budget = atol(argv[++i]); }
         else if (!strcmp(a, "--scramble")) scramble_scratch = 1;
         else if (!strcmp(a, "--smooth")) opt_smooth = 1;
