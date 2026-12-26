@@ -498,16 +498,25 @@ static void extend_tiles(uint8_t *bg, int at) {
     const ppu_frame_t *f = ppu_frame();
     static uint16_t g[2][30][32];
     const uint16_t (*side[2][2])[GROWN];
+    int line_of[60];                    /* where each row is on the screen */
+    for (int y = 0; y < 60; y++) line_of[y] = 120;
+    for (int y = 0; y < NES_H; y++) line_of[(f->line_y[y] + y) % 480 / 8] = y;
     for (int p = 0; p < 2; p++) {
         for (int y = 0; y < 30; y++)
-            for (int x = 0; x < 32; x++) g[p][y][x] = ppu_tile(x, y + p * 30);
-        for (int r = 0; r < 2; r++) side[p][r] = grown(p, g[p], r);
+            for (int x = 0; x < 32; x++) {
+                static const uint8_t empty[16];
+                int t = ppu_tile(x, y + p * 30), l = line_of[y + p * 30], a = (f->line_ctrl[l] & 0x10) << 8 | (t & 255) << 4;
+                /* an empty tile looks the same in every palette */
+                g[p][y][x] = memcmp(f->line_chr[l][a >> 10] + (a & 0x3FF), empty, 16) ? t : t & 255;
+            }
+        side[p][0] = side[p][1] = NULL;
     }
     for (int y = 0; y < NES_H; y++) {
         if (!(f->line_mask[y] & 8)) continue;
         int ty = (f->line_y[y] + y) % 480, sx = ((f->line_x[y] + 256) & 511) - 256;
         int table = (f->line_ctrl[y] & 0x10) << 8, still = sx > -8 && sx < 8, p = ty / 240;
         uint8_t *line = bg + y * wide_width;
+        if (still && !side[p][0]) for (int r = 0; r < 2; r++) side[p][r] = grown(p, g[p], r);
         for (int x = 0; x < wide_width; x++) {
             if (x == at) x = at + NES_W;
             if (x >= wide_width) break;
