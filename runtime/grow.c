@@ -26,14 +26,22 @@ static float price(int n) {
     return n < 9 ? p[n] : 4.0f / n;
 }
 
+/* the tile seen most often in the rows around y */
+static uint16_t most_common(const uint16_t g[ROWS][COLS], int y) {
+    static uint8_t count[IDS];
+    uint16_t best = g[y][0];
+    int from = y < 2 ? 0 : y - 2, to = y > ROWS - 3 ? ROWS - 1 : y + 2;
+    for (int v = from; v <= to; v++) for (int x = 0; x < COLS; x++) if (++count[g[v][x]] > count[best]) best = g[v][x];
+    for (int v = from; v <= to; v++) for (int x = 0; x < COLS; x++) count[g[v][x]] = 0;
+    return best;
+}
+
 static void grow_side(const uint16_t g[ROWS][COLS], int right, uint16_t out[ROWS][GROWN]) {
-    uint16_t near[ROWS], far[ROWS], common = 0;
-    static uint16_t count[IDS];
-    memset(count, 0, sizeof count);
+    uint16_t near[ROWS], far[ROWS], common[ROWS];
     for (int y = 0; y < ROWS; y++) {
         near[y] = g[y][right ? COLS - 1 : 0];
         far[y] = g[y][right ? COLS - 2 : 1];
-        for (int x = 0; x < COLS; x++) if (++count[g[y][x]] > count[common]) common = g[y][x];
+        common[y] = most_common(g, y);
     }
     int step = right ? 1 : -1;
     for (int n = 0; n < GROWN; n++) {
@@ -55,7 +63,7 @@ static void grow_side(const uint16_t g[ROWS][COLS], int right, uint16_t out[ROWS
             if (!k) {
                 id[y][k] = near[y];
                 twice[k++] = 0;
-                if (common != near[y]) id[y][k++] = common;
+                if (common[y] != near[y]) { id[y][k] = common[y]; twice[k++] = 0; }
             }
             choices[y] = k;
             for (int i = 0; i < k; i++) {
