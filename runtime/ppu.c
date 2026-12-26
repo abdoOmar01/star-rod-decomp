@@ -105,6 +105,12 @@ void ppu_line_colors(int line, uint32_t out[32]) {
     for (int i = 0; i < 32; i++) out[i] = nes_rgb[frame.line_pal[line][(i & 3) ? i : 0] & ((frame.line_mask[line] & 1) ? 0x30 : 0x3F)];
 }
 
+uint16_t ppu_tile(int x, int y) {
+    uint16_t a = (y / 30 & 1) << 11 | (x >> 5 & 1) << 10 | y % 30 << 5 | (x & 31);
+    uint8_t at = *nt(0x03C0 | (a & 0x0C00) | ((a >> 4) & 0x38) | ((a >> 2) & 0x07));
+    return *nt(a) | (at >> (((a >> 4) & 4) | (a & 2)) & 3) << 8;
+}
+
 static uint8_t vmem_read(uint16_t a) {
     a &= 0x3FFF;
     if (a < 0x2000) return chr(a);

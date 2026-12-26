@@ -36,4 +36,11 @@ typedef struct {
 const ppu_frame_t *ppu_frame(void);
 void ppu_line_colors(int line, uint32_t out[32]);
 
+/* tile and palette << 8 at a place of the 64x60 name tables, as they are now */
+uint16_t ppu_tile(int x, int y);
+
+/* grow.c */
+#define GROWN 25                /* columns: (WIDE_MAX - NES_W) / 2 / 8 + 1 */
+const uint16_t (*grown(int page, const uint16_t g[30][32], int right))[GROWN];
+
 #endif

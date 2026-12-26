@@ -399,6 +399,37 @@ static void extend(uint8_t *bg, int at, int from, int to) {
     }
 }
 
+/* Fixed pictures: tiles beside the visible part of the name table. One that is
+ * scrolled sideways goes on in the other table. */
+static void extend_tiles(uint8_t *bg, int at) {
+    const ppu_frame_t *f = ppu_frame();
+    static uint16_t g[2][30][32];
+    const uint16_t (*side[2][2])[GROWN];
+    for (int p = 0; p < 2; p++) {
+        for (int y = 0; y < 30; y++)
+            for (int x = 0; x < 32; x++) g[p][y][x] = ppu_tile(x, y + p * 30);
+        for (int r = 0; r < 2; r++) side[p][r] = grown(p, g[p], r);
+    }
+    for (int y = 0; y < NES_H; y++) {
+        if (!(f->line_mask[y] & 8)) continue;
+        int ty = (f->line_y[y] + y) % 480, sx = ((f->line_x[y] + 256) & 511) - 256;
+        int table = (f->line_ctrl[y] & 0x10) << 8, still = sx > -8 && sx < 8, p = ty / 240;
+        uint8_t *line = bg + y * wide_width;
+        for (int x = 0; x < wide_width; x++) {
+            if (x == at) x = at + NES_W;
+            if (x >= wide_width) break;
+            int tx = x - at + sx, col = floor_div(tx, 8);
+            uint16_t t = !still ? ppu_tile(col & 63, ty >> 3)
+                       : col < 0 ? side[p][0][ty / 8 % 30][-1 - col < GROWN ? -1 - col : GROWN - 1]
+                       : col > 31 ? side[p][1][ty / 8 % 30][col - 32 < GROWN ? col - 32 : GROWN - 1] : g[p][ty / 8 % 30][col];
+            int a = table | (t & 255) << 4 | (ty & 7), bit = 7 - (tx & 7);
+            const uint8_t *c = f->line_chr[y][a >> 10] + (a & 0x3FF);
+            int px = (c[0] >> bit & 1) | (c[8] >> bit & 1) << 1;
+            line[x] = px ? t >> 8 << 2 | px : 0;
+        }
+    }
+}
+
 /* Nightmare's sky and moon: the game moves the background round and round. */
 static int endless(void) { return now.number == 0x0F || now.number == 0x11; }
 
@@ -432,6 +463,7 @@ void wide_compose(int check) {
     }
     int loop = endless() && (f->line_mask[96] & 8) && f->line_y[226] != f->line_y[96];
     wide_in_room = !loop && match >= (wide_in_room ? 40 : 70);
+    if (!wide_in_room) at = margin;
     if (check) {
         wide_checked++;
         wide_mismatched += wide_in_room && match < 100;
@@ -449,7 +481,7 @@ void wide_compose(int check) {
         if (at != margin)       /* the status stays in the middle */
             for (int y = field_h; y < NES_H; y++) memcpy(bg + y * wide_width + margin, f->bg + y * NES_W, NES_W);
         extend(bg, margin, field_h, NES_H);
-    } else extend(bg, at, 0, NES_H);
+    } else extend_tiles(bg, at);
     if (loop) extend_endless(bg, at);
     for (int y = 0; y < NES_H; y++)
         for (int x = 0; x < wide_width; x++) wide_fb[y * wide_width + x] = colors[y][bg[y * wide_width + x]];

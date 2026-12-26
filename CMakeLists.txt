@@ -51,7 +51,7 @@ add_custom_command(
   VERBATIM)
 
 add_executable(star-rod
-  runtime/main.c runtime/cpu.c runtime/ppu.c runtime/apu.c runtime/state.c runtime/mmc3.c runtime/wide.c runtime/settings.c runtime/decomp.c
+  runtime/main.c runtime/cpu.c runtime/ppu.c runtime/apu.c runtime/state.c runtime/mmc3.c runtime/wide.c runtime/grow.c runtime/settings.c runtime/decomp.c
   ${OVERRIDE_SOURCES}
   ${GEN_SOURCES} ${ROM_DATA} ${GEN}/scenery.c)
 
