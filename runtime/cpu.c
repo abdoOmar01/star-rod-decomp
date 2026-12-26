@@ -102,6 +102,9 @@ void fatal(const char *fmt, ...) {
         }
     fputc('\n', stderr);
     runtime_shutdown();
+    va_start(ap, fmt);
+    show_fatal(fmt, ap);
+    va_end(ap);
     exit(1);
 }
 

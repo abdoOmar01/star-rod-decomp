@@ -2,6 +2,7 @@
 #ifndef RUNTIME_H
 #define RUNTIME_H
 
+#include <stdarg.h>
 #include <stdint.h>
 #include <setjmp.h>
 #include <stddef.h>
@@ -86,5 +87,8 @@ void frame_complete(void);         /* called by PPU at vblank start */
 void runtime_shutdown(void);
 
 void hooks_init(void);
+
+/* main.c: a message box, for players without a console */
+void show_fatal(const char *fmt, va_list ap);
 
 #endif

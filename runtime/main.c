@@ -549,6 +549,14 @@ static void open_window(void) {
     choose_vsync();
 }
 
+void show_fatal(const char *fmt, va_list ap) {
+    if (opt_headless || !win) return;
+    char what[256], text[512];
+    vsnprintf(what, sizeof what, fmt, ap);
+    snprintf(text, sizeof text, "The game had to stop: %s\n\nYour saved files are kept.", what);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Kirby's Adventure", text, NULL);
+}
+
 static void apply_pokes(void) {
     for (int i = 0; i < npokes; i++)
         if (frame_no >= pokes[i].from && frame_no <= pokes[i].to) {
