@@ -201,12 +201,21 @@ void wide_nmi_done(void) {
 
 static int floor_div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
 
+/* made up by tools/scenery.py for rooms that are narrower than a wide picture */
+extern const uint8_t *const scenery[];
+#define ROOMS 0x147
+#define SCENERY_COLUMNS 12
+
 static int room_block(int bx, int by) {
     int w = DATA(ROOM_W), h = DATA(ROOM_H);
     if (by < 0) by = 0;
     if (by >= h * 12) by = h * 12 - 1;
-    if (bx < 0) bx = 0;
-    if (bx >= w * 16) bx = w * 16 - 1;
+    if (bx < 0 || bx >= w * 16) {
+        int right = bx >= 0, n = right ? bx - w * 16 : -1 - bx;
+        const uint8_t *s = now.number < ROOMS ? scenery[now.number] : NULL;
+        if (s && n < SCENERY_COLUMNS && by < s[0]) return s[1 + (right * SCENERY_COLUMNS + n) * s[0] + by];
+        bx = right ? w * 16 - 1 : 0;
+    }
     int screen = DATA(ROOM_ORDER + by / 12 * w + bx / 16);
     if (screen > 15) return 0;
     return DATA(ROOM_SCREENS + screen * 192 + by % 12 * 16 + bx % 16);

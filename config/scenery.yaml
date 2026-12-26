@@ -1,0 +1,5 @@
+# Changes to the scenery that tools/scenery.py makes up beside narrow rooms.
+
+# Rooms (hexadecimal) whose outermost column of blocks is simply repeated:
+# the level maps have a plain border.
+repeat: ["000", "001", "002", "003", "004", "005", "006"]

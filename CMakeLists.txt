@@ -43,10 +43,17 @@ add_custom_command(
   COMMENT "Packing the game's data"
   VERBATIM)
 
+# scenery beside narrow rooms
+add_custom_command(
+  OUTPUT ${GEN}/scenery.c
+  COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/scenery.py ${GEN}/scenery.c
+  DEPENDS ${CMAKE_SOURCE_DIR}/tools/scenery.py ${CMAKE_SOURCE_DIR}/tools/rooms.py ${CMAKE_SOURCE_DIR}/config/scenery.yaml ${ROM}
+  VERBATIM)
+
 add_executable(star-rod
   runtime/main.c runtime/cpu.c runtime/ppu.c runtime/apu.c runtime/state.c runtime/mmc3.c runtime/wide.c runtime/settings.c runtime/decomp.c
   ${OVERRIDE_SOURCES}
-  ${GEN_SOURCES} ${ROM_DATA})
+  ${GEN_SOURCES} ${ROM_DATA} ${GEN}/scenery.c)
 
 target_include_directories(star-rod PRIVATE runtime ${GEN} ${SDL2_INCLUDE_DIRS})
 target_compile_options(star-rod PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wall;-Wno-unused-label;-Wno-unused-parameter>")
